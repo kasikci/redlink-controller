@@ -139,6 +139,18 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(motion.delta(from: 5, to: 355), -10)
     }
 
+    func testDialMotionTracksFingerAngleInLowerInnerDial() throws {
+        let motion = ThermostatDialMotion(degreesPerDegree: 10)
+        let angle = try XCTUnwrap(
+            motion.angle(
+                at: CGPoint(x: 150, y: 190),
+                in: CGSize(width: 300, height: 300)
+            )
+        )
+
+        XCTAssertEqual(angle, 90, accuracy: 0.001)
+    }
+
     func testDialMotionClampsAtTemperatureLimits() {
         let motion = ThermostatDialMotion(degreesPerDegree: 10)
 
@@ -153,6 +165,28 @@ final class AppSettingsTests: XCTestCase {
         )
     }
 
+    func testDialMotionDoesNotAccumulateOvershootAtTemperatureLimits() {
+        let motion = ThermostatDialMotion(degreesPerDegree: 10)
+
+        let clamped = motion.clampedAccumulatedDegrees(
+            startingAt: 88,
+            accumulatedDegrees: 100,
+            minimum: 41,
+            maximum: 89
+        )
+
+        XCTAssertEqual(clamped, 10)
+        XCTAssertEqual(
+            motion.value(
+                startingAt: 88,
+                accumulatedDegrees: clamped - 10,
+                minimum: 41,
+                maximum: 89
+            ),
+            88
+        )
+    }
+
     func testHysteresisBandRailSnapsToFourStops() {
         let scale = HysteresisBandScale()
 
@@ -161,6 +195,19 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(scale.value(atX: 210, width: 300), 2)
         XCTAssertEqual(scale.value(atX: 300, width: 300), 3)
         XCTAssertEqual(scale.value(atX: 400, width: 300), 3)
+    }
+
+    func testHysteresisBandCentersHeatAndCoolThresholds() {
+        let scale = HysteresisBandScale()
+
+        XCTAssertEqual(
+            scale.thresholds(target: 70, band: 2, mode: .heat),
+            HysteresisThresholds(on: 68, off: 72)
+        )
+        XCTAssertEqual(
+            scale.thresholds(target: 70, band: 2, mode: .cool),
+            HysteresisThresholds(on: 72, off: 68)
+        )
     }
 
     func testHeatDialUpdateCentersBandAndEnablesOnlyHeat() {

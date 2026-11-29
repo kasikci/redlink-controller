@@ -70,12 +70,23 @@ struct ThermostatDialMotion: Equatable {
         return min(max(value, minimum), maximum)
     }
 
+    func clampedAccumulatedDegrees(
+        startingAt start: Double,
+        accumulatedDegrees: Double,
+        minimum: Double,
+        maximum: Double
+    ) -> Double {
+        min(
+            max(accumulatedDegrees, (minimum - start) * degreesPerDegree),
+            (maximum - start) * degreesPerDegree
+        )
+    }
+
     func angle(at location: CGPoint, in size: CGSize) -> Double? {
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
         let deltaX = location.x - center.x
         let deltaY = location.y - center.y
-        let minimumRadius = min(size.width, size.height) * 0.2
-        guard hypot(deltaX, deltaY) >= minimumRadius else { return nil }
+        guard hypot(deltaX, deltaY) >= 1 else { return nil }
 
         var degrees = Double(atan2(deltaY, deltaX) * 180 / .pi)
         if degrees < 0 {
@@ -83,6 +94,11 @@ struct ThermostatDialMotion: Equatable {
         }
         return degrees
     }
+}
+
+struct HysteresisThresholds: Equatable {
+    let on: Double
+    let off: Double
 }
 
 struct HysteresisBandScale: Equatable {
@@ -96,6 +112,21 @@ struct HysteresisBandScale: Equatable {
         guard width > 0 else { return 0 }
         let fraction = min(max(x / width, 0), 1)
         return (fraction * maximum).rounded()
+    }
+
+    func thresholds(
+        target: Double,
+        band: Double,
+        mode: TemperatureMode
+    ) -> HysteresisThresholds {
+        let center = target.rounded()
+        let offset = min(max(band.rounded(), 0), maximum)
+        switch mode {
+        case .heat:
+            return HysteresisThresholds(on: center - offset, off: center + offset)
+        case .cool:
+            return HysteresisThresholds(on: center + offset, off: center - offset)
+        }
     }
 }
 
@@ -235,10 +266,6 @@ struct ContentView: View {
             .frame(maxWidth: 310)
             .allowsHitTesting(!controller.isWorking && controller.currentTemperature != nil)
 
-            if controller.controlMode == "Hysteresis" {
-                hysteresisBandControl
-            }
-
             if controller.isWorking {
                 ProgressView()
                     .controlSize(.small)
@@ -249,22 +276,6 @@ struct ContentView: View {
         .padding(22)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-    }
-
-    private var hysteresisBandControl: some View {
-        HysteresisBandRail(
-            band: $controller.hysteresisBand,
-            target: controller.desiredTemperature,
-            mode: controller.selectedMode,
-            isDisabled: controller.isWorking
-        ) {
-            Task {
-                await controller.setHysteresisBand(
-                    baseURL: settings.controllerURL
-                )
-            }
-        }
-        .padding(.horizontal, 8)
     }
 
     private var modeSelector: some View {
@@ -608,7 +619,9 @@ private struct ThermostatDial: View {
                     .offset(y: -(side * 0.405))
                     .rotationEffect(.degrees(setpointDegrees + 90))
                     .animation(
-                        dragStartTemperature == nil ? .easeOut(duration: 0.12) : nil,
+                        dragStartTemperature == nil
+                            ? .easeOut(duration: 0.12)
+                            : .linear(duration: 0.05),
                         value: temperature
                     )
             }
@@ -667,7 +680,14 @@ private struct ThermostatDial: View {
             return
         }
 
-        accumulatedDragDegrees += motion.delta(from: previousDegrees, to: currentDegrees)
+        let proposedDegrees = accumulatedDragDegrees
+            + motion.delta(from: previousDegrees, to: currentDegrees)
+        accumulatedDragDegrees = motion.clampedAccumulatedDegrees(
+            startingAt: start,
+            accumulatedDegrees: proposedDegrees,
+            minimum: scale.minimum,
+            maximum: scale.maximum
+        )
         lastDragDegrees = currentDegrees
         let value = motion.value(
             startingAt: start,
@@ -848,6 +868,7 @@ struct HysteresisView: View {
     @State private var heatOffAt = 71.0
     @State private var coolOnAbove = 76.0
     @State private var coolOffAt = 74.0
+    @State private var hysteresisBand = 1.0
     @State private var pollInterval = 60
 
     var body: some View {
@@ -865,6 +886,19 @@ struct HysteresisView: View {
                 Section("Enabled Systems") {
                     Toggle("Heat", isOn: $enableHeat)
                     Toggle("Cool", isOn: $enableCool)
+                }
+
+                if controlMode == "hysteresis" {
+                    Section("Hysteresis") {
+                        HysteresisBandRail(
+                            band: $hysteresisBand,
+                            target: hysteresisTarget,
+                            mode: hysteresisMode,
+                            isDisabled: controller.isWorking,
+                            onCommit: applyHysteresisBand
+                        )
+                        .padding(.vertical, 4)
+                    }
                 }
 
                 Section("Heat Thresholds") {
@@ -895,6 +929,7 @@ struct HysteresisView: View {
                                     "control_mode": controlMode,
                                     "enable_heat": enableHeat,
                                     "enable_cool": enableCool,
+                                    "hysteresis_band": hysteresisBand,
                                     "heat_on_below": heatOnBelow,
                                     "heat_off_at": heatOffAt,
                                     "cool_on_above": coolOnAbove,
@@ -926,7 +961,40 @@ struct HysteresisView: View {
         heatOffAt = config.heatOffAt
         coolOnAbove = config.coolOnAbove
         coolOffAt = config.coolOffAt
+        hysteresisBand = config.hysteresisBand
         pollInterval = config.pollIntervalSeconds
+    }
+
+    private var hysteresisMode: TemperatureMode {
+        if enableHeat != enableCool {
+            return enableHeat ? .heat : .cool
+        }
+        return controller.selectedMode
+    }
+
+    private var hysteresisTarget: Double {
+        switch hysteresisMode {
+        case .heat:
+            return (heatOnBelow + heatOffAt) / 2
+        case .cool:
+            return (coolOnAbove + coolOffAt) / 2
+        }
+    }
+
+    private func applyHysteresisBand() {
+        let thresholds = HysteresisBandScale().thresholds(
+            target: hysteresisTarget,
+            band: hysteresisBand,
+            mode: hysteresisMode
+        )
+        switch hysteresisMode {
+        case .heat:
+            heatOnBelow = thresholds.on
+            heatOffAt = thresholds.off
+        case .cool:
+            coolOnAbove = thresholds.on
+            coolOffAt = thresholds.off
+        }
     }
 
     private func format(_ value: Double) -> String {
