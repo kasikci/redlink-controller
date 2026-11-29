@@ -97,9 +97,32 @@ final class AppSettingsTests: XCTestCase {
     func testDialScaleMapsArcEndpointsAndMidpoint() {
         let scale = ThermostatDialScale(minimum: 40, maximum: 90)
 
-        XCTAssertEqual(scale.value(atDegrees: 135), 40)
+        XCTAssertEqual(scale.tickCount, 90)
+        XCTAssertEqual(scale.value(atDegrees: 120), 40)
         XCTAssertEqual(scale.value(atDegrees: 270), 65)
-        XCTAssertEqual(scale.value(atDegrees: 405), 90)
+        XCTAssertEqual(scale.value(atDegrees: 420), 90)
+    }
+
+    func testDialScalePositionsEdgeLabelAlongArc() {
+        let scale = ThermostatDialScale(minimum: 40, maximum: 90)
+        let center = CGPoint(x: 100, y: 100)
+
+        let minimumPosition = scale.position(for: 40, radius: 80, center: center)
+        XCTAssertEqual(minimumPosition.x, 60, accuracy: 0.001)
+        XCTAssertEqual(minimumPosition.y, 169.282, accuracy: 0.001)
+
+        let midpointPosition = scale.position(for: 65, radius: 80, center: center)
+        XCTAssertEqual(midpointPosition.x, 100, accuracy: 0.001)
+        XCTAssertEqual(midpointPosition.y, 20, accuracy: 0.001)
+
+        let offsetPosition = scale.position(
+            for: 65,
+            radius: 80,
+            tangentOffset: 10,
+            center: center
+        )
+        XCTAssertEqual(offsetPosition.x, 110, accuracy: 0.001)
+        XCTAssertEqual(offsetPosition.y, 20, accuracy: 0.001)
     }
 
     func testDialCommitNormalizesAndClampsValue() {

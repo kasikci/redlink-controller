@@ -7,8 +7,9 @@ struct ThermostatDialScale: Equatable {
     let minimum: Double
     let maximum: Double
 
-    private let startDegrees = 135.0
-    private let sweepDegrees = 270.0
+    let startDegrees = 120.0
+    let sweepDegrees = 300.0
+    let tickCount = 90
 
     func fraction(for value: Double) -> Double {
         let clamped = min(max(value, minimum), maximum)
@@ -17,6 +18,19 @@ struct ThermostatDialScale: Equatable {
 
     func degrees(for value: Double) -> Double {
         startDegrees + (fraction(for: value) * sweepDegrees)
+    }
+
+    func position(
+        for value: Double,
+        radius: Double,
+        tangentOffset: Double = 0,
+        center: CGPoint
+    ) -> CGPoint {
+        let radians = degrees(for: value) * .pi / 180
+        return CGPoint(
+            x: center.x + (cos(radians) * radius) - (sin(radians) * tangentOffset),
+            y: center.y + (sin(radians) * radius) + (cos(radians) * tangentOffset)
+        )
     }
 
     func value(atDegrees degrees: Double) -> Double {
@@ -533,6 +547,70 @@ private struct HysteresisBandRail: View {
     }
 }
 
+private struct ThermostatDialTicks: View, Animatable {
+    var progress: Double
+    let scale: ThermostatDialScale
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let side = min(size.width, size.height)
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = side * 0.405
+            let clampedProgress = min(max(progress, 0), 1)
+
+            for index in 0...scale.tickCount {
+                let tickProgress = Double(index) / Double(scale.tickCount)
+                let radians = angle(for: tickProgress)
+                let isLit = tickProgress <= clampedProgress
+                let length = side * (isLit ? 0.043 : 0.032)
+                var path = Path()
+                path.move(to: point(at: radius, angle: radians, center: center))
+                path.addLine(to: point(at: radius - length, angle: radians, center: center))
+                context.stroke(
+                    path,
+                    with: .color(.white.opacity(isLit ? 0.86 : 0.28)),
+                    style: StrokeStyle(
+                        lineWidth: max(1.25, side * 0.005),
+                        lineCap: .round
+                    )
+                )
+            }
+
+            let markerRadians = angle(for: clampedProgress)
+            var marker = Path()
+            marker.move(to: point(at: radius + 2, angle: markerRadians, center: center))
+            marker.addLine(
+                to: point(
+                    at: radius - (side * 0.1),
+                    angle: markerRadians,
+                    center: center
+                )
+            )
+            context.stroke(
+                marker,
+                with: .color(.white),
+                style: StrokeStyle(lineWidth: max(4, side * 0.016), lineCap: .round)
+            )
+        }
+    }
+
+    private func angle(for progress: Double) -> Double {
+        (scale.startDegrees + (scale.sweepDegrees * progress)) * .pi / 180
+    }
+
+    private func point(at radius: Double, angle: Double, center: CGPoint) -> CGPoint {
+        CGPoint(
+            x: center.x + (cos(angle) * radius),
+            y: center.y + (sin(angle) * radius)
+        )
+    }
+}
+
 private struct ThermostatDial: View {
     @Binding var temperature: Double
 
@@ -553,15 +631,21 @@ private struct ThermostatDial: View {
 
     private let motion = ThermostatDialMotion.thermostat
 
-    private var dialAnimation: Animation {
-        .interactiveSpring(response: 0.24, dampingFraction: 0.88, blendDuration: 0.16)
+    private var settleAnimation: Animation {
+        .spring(response: 0.32, dampingFraction: 0.86)
     }
 
     var body: some View {
         GeometryReader { proxy in
             let side = min(proxy.size.width, proxy.size.height)
             let progress = scale.fraction(for: temperature)
-            let setpointDegrees = scale.degrees(for: temperature)
+            let isDragging = dragStartTemperature != nil
+            let edgeLabelPosition = scale.position(
+                for: temperature,
+                radius: side * 0.455,
+                tangentOffset: side * 0.09,
+                center: CGPoint(x: side / 2, y: side / 2)
+            )
 
             ZStack {
                 Circle()
@@ -586,16 +670,33 @@ private struct ThermostatDial: View {
                     )
                     .padding(side * 0.065)
 
-                ForEach(0...50, id: \.self) { index in
-                    let tickProgress = Double(index) / 50
-                    let tickDegrees = 135 + (270 * tickProgress)
-                    Capsule()
-                        .fill(Color.white.opacity(tickProgress <= progress ? 0.82 : 0.3))
-                        .frame(width: 2, height: index.isMultiple(of: 5) ? 11 : 6)
-                        .offset(y: -(side * 0.405))
-                        .rotationEffect(.degrees(tickDegrees + 90))
+                ThermostatDialTicks(progress: progress, scale: scale)
+                    .animation(isDragging ? nil : settleAnimation, value: progress)
+
+                if isDragging {
+                    Text("\(Int(temperature.rounded()))°")
+                        .font(
+                            .system(
+                                size: max(18, side * 0.06),
+                                weight: .bold,
+                                design: .rounded
+                            )
+                        )
+                        .monospacedDigit()
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.white, in: Capsule())
+                        .overlay {
+                            Capsule().stroke(Color.black.opacity(0.14), lineWidth: 1)
+                        }
+                        .shadow(color: .black.opacity(0.38), radius: 5, y: 2)
+                        .position(edgeLabelPosition)
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .zIndex(10)
                 }
-                .animation(dialAnimation, value: progress)
 
                 VStack(spacing: 2) {
                     Text(mode.dialStatus(for: operatingMode))
@@ -625,15 +726,10 @@ private struct ThermostatDial: View {
                     .accessibilityValue("\(Int(currentTemperature.rounded())) degrees")
                 }
 
-                Capsule()
-                    .fill(Color.white)
-                    .frame(width: 6, height: 30)
-                    .shadow(color: .white.opacity(0.45), radius: 3)
-                    .offset(y: -(side * 0.405))
-                    .rotationEffect(.degrees(setpointDegrees + 90))
-                    .animation(dialAnimation, value: temperature)
             }
             .frame(width: side, height: side)
+            .scaleEffect(isDragging ? 0.98 : 1)
+            .animation(.easeOut(duration: 0.12), value: isDragging)
             .contentShape(Circle())
             .gesture(
                 DragGesture(minimumDistance: 0)
