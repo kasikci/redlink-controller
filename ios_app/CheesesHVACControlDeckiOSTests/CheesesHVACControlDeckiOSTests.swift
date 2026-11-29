@@ -2,6 +2,195 @@ import XCTest
 @testable import CheesesHVACControlDeckiOS
 
 final class AppSettingsTests: XCTestCase {
+    func testSnapshotDecodesDashboardValues() throws {
+        let data = Data(
+            """
+            {
+              "status": {
+                "temperature": 70,
+                "humidity": 45,
+                "cool_setpoint": 76,
+                "heat_setpoint": 72,
+                "status_cool": 0,
+                "status_heat": 1,
+                "fan_mode": 0
+              },
+              "controller": {"mode": "heat", "last_action": "heat"},
+              "config": {
+                "control_mode": "hysteresis",
+                "hysteresis_band": 1,
+                "enable_heat": true,
+                "enable_cool": false,
+                "heat_on_below": 71,
+                "heat_off_at": 72,
+                "cool_on_above": 76,
+                "cool_off_at": 74,
+                "hold_minutes": 60,
+                "poll_interval_seconds": 60
+              },
+              "error": null
+            }
+            """.utf8
+        )
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+
+        let snapshot = try decoder.decode(ControllerSnapshot.self, from: data)
+
+        XCTAssertEqual(snapshot.status?.temperature, 70)
+        XCTAssertEqual(snapshot.preferredTemperatureAction, "heat")
+        XCTAssertEqual(snapshot.preferredSetpoint, 72)
+        XCTAssertEqual(snapshot.config?.controlMode, "hysteresis")
+    }
+
+    func testSnapshotPrefersCoolingWhenOnlyCoolingIsEnabled() {
+        let snapshot = ControllerSnapshot(
+            status: ThermostatReading(
+                temperature: 78,
+                humidity: nil,
+                coolSetpoint: 74,
+                heatSetpoint: 68,
+                statusCool: 0,
+                statusHeat: 0,
+                fanMode: 0
+            ),
+            controller: ControllerState(mode: "heat", lastAction: "heat"),
+            config: ControllerConfiguration(
+                controlMode: "hysteresis",
+                hysteresisBand: 1,
+                enableHeat: false,
+                enableCool: true,
+                heatOnBelow: 68,
+                heatOffAt: 71,
+                coolOnAbove: 76,
+                coolOffAt: 74,
+                holdMinutes: 60,
+                pollIntervalSeconds: 60
+            ),
+            error: nil
+        )
+
+        XCTAssertEqual(snapshot.preferredTemperatureAction, "cool")
+        XCTAssertEqual(snapshot.preferredSetpoint, 74)
+    }
+
+    func testSnapshotReturnsSetpointForExplicitMode() {
+        let snapshot = ControllerSnapshot(
+            status: ThermostatReading(
+                temperature: 72,
+                humidity: nil,
+                coolSetpoint: 76,
+                heatSetpoint: 69,
+                statusCool: 0,
+                statusHeat: 0,
+                fanMode: 0
+            ),
+            controller: ControllerState(mode: nil, lastAction: nil),
+            config: nil,
+            error: nil
+        )
+
+        XCTAssertEqual(snapshot.setpoint(for: .heat), 69)
+        XCTAssertEqual(snapshot.setpoint(for: .cool), 76)
+    }
+
+    func testDialScaleMapsArcEndpointsAndMidpoint() {
+        let scale = ThermostatDialScale(minimum: 40, maximum: 90)
+
+        XCTAssertEqual(scale.value(atDegrees: 135), 40)
+        XCTAssertEqual(scale.value(atDegrees: 270), 65)
+        XCTAssertEqual(scale.value(atDegrees: 405), 90)
+    }
+
+    func testDialCommitNormalizesAndClampsValue() {
+        let scale = ThermostatDialScale(minimum: 40, maximum: 90)
+
+        XCTAssertEqual(scale.committedValue(72.4), 72)
+        XCTAssertEqual(scale.committedValue(100), 90)
+    }
+
+    func testHysteresisBandRailSnapsToFourStops() {
+        let scale = HysteresisBandScale()
+
+        XCTAssertEqual(scale.value(atX: 0, width: 300), 0)
+        XCTAssertEqual(scale.value(atX: 90, width: 300), 1)
+        XCTAssertEqual(scale.value(atX: 210, width: 300), 2)
+        XCTAssertEqual(scale.value(atX: 300, width: 300), 3)
+        XCTAssertEqual(scale.value(atX: 400, width: 300), 3)
+    }
+
+    func testHeatDialUpdateCentersBandAndEnablesOnlyHeat() {
+        let config = makeControllerConfiguration()
+
+        let update = config.dialUpdate(for: .heat, target: 70)
+
+        XCTAssertEqual(update.heatOnBelow, 69)
+        XCTAssertEqual(update.heatOffAt, 71)
+        XCTAssertTrue(update.enableHeat)
+        XCTAssertFalse(update.enableCool)
+    }
+
+    func testCoolDialUpdateCentersBandAndEnablesOnlyCool() {
+        let config = makeControllerConfiguration()
+
+        let update = config.dialUpdate(for: .cool, target: 70)
+
+        XCTAssertEqual(update.coolOnAbove, 71)
+        XCTAssertEqual(update.coolOffAt, 69)
+        XCTAssertFalse(update.enableHeat)
+        XCTAssertTrue(update.enableCool)
+    }
+
+    func testDialUpdateUsesConfiguredHysteresisBand() {
+        let config = makeControllerConfiguration(hysteresisBand: 3)
+
+        let update = config.dialUpdate(for: .heat, target: 70)
+
+        XCTAssertEqual(update.hysteresisBand, 3)
+        XCTAssertEqual(update.heatOnBelow, 67)
+        XCTAssertEqual(update.heatOffAt, 73)
+    }
+
+    func testDialUpdateAllowsZeroHysteresisBand() {
+        let config = makeControllerConfiguration(hysteresisBand: 0)
+
+        let update = config.dialUpdate(for: .cool, target: 70)
+
+        XCTAssertEqual(update.hysteresisBand, 0)
+        XCTAssertEqual(update.coolOnAbove, 70)
+        XCTAssertEqual(update.coolOffAt, 70)
+    }
+
+    func testDialTargetIsCenterOfHysteresisBand() {
+        let config = makeControllerConfiguration()
+
+        XCTAssertEqual(config.dialTarget(for: .heat), 71.5)
+        XCTAssertEqual(config.dialTarget(for: .cool), 75)
+    }
+
+    func testDialStatusOnlySaysHeatingOrCoolingWhenActive() {
+        XCTAssertEqual(TemperatureMode.heat.dialStatus(for: "Idle"), "HEAT")
+        XCTAssertEqual(TemperatureMode.heat.dialStatus(for: "Heating"), "HEATING")
+        XCTAssertEqual(TemperatureMode.cool.dialStatus(for: "Cooling"), "COOLING")
+    }
+
+    func testManualControlModeHasDistinctDisplayName() {
+        let config = ControllerConfiguration(
+            controlMode: "manual",
+            hysteresisBand: 1,
+            enableHeat: true,
+            enableCool: false,
+            heatOnBelow: 69,
+            heatOffAt: 71,
+            coolOnAbove: 76,
+            coolOffAt: 74,
+            holdMinutes: 60,
+            pollIntervalSeconds: 60
+        )
+
+        XCTAssertEqual(config.controlModeTitle, "Manual")
+    }
+
     func testDefaultURLPrefersEnvironment() {
         let env = ["REDLINK_IOS_URL": "http://example.com:8000"]
         let result = AppSettings.defaultURLString(environment: env, infoPlistValue: "http://plist")
@@ -51,5 +240,22 @@ final class AppSettingsTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         return defaults
+    }
+
+    private func makeControllerConfiguration(
+        hysteresisBand: Double = 1
+    ) -> ControllerConfiguration {
+        ControllerConfiguration(
+            controlMode: "hysteresis",
+            hysteresisBand: hysteresisBand,
+            enableHeat: true,
+            enableCool: false,
+            heatOnBelow: 71,
+            heatOffAt: 72,
+            coolOnAbove: 76,
+            coolOffAt: 74,
+            holdMinutes: 60,
+            pollIntervalSeconds: 60
+        )
     }
 }

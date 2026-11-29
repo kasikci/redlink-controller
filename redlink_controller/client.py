@@ -11,8 +11,10 @@ from .models import ThermostatStatus
 from .payloads import (
     build_cancel_hold_payload,
     build_cool_hold_payload,
+    build_cool_permanent_hold_payload,
     build_fan_payload,
     build_heat_hold_payload,
+    build_heat_permanent_hold_payload,
     fan_mode_from_label,
 )
 
@@ -63,7 +65,10 @@ class RedlinkClient:
         return self._endpoints.base_url
 
     def login(self) -> None:
-        response = self._session.get(self._portal_url, timeout=self._timeout)
+        try:
+            response = self._session.get(self._portal_url, timeout=self._timeout)
+        except requests.RequestException as exc:
+            raise RequestError("login request failed: {0}".format(exc)) from exc
         if response.status_code != 200:
             raise RequestError(
                 "login page returned {0}".format(response.status_code)
@@ -79,12 +84,15 @@ class RedlinkClient:
         if token:
             payload["__RequestVerificationToken"] = token
 
-        response = self._session.post(
-            self._portal_url,
-            data=payload,
-            timeout=self._timeout,
-            allow_redirects=False,
-        )
+        try:
+            response = self._session.post(
+                self._portal_url,
+                data=payload,
+                timeout=self._timeout,
+                allow_redirects=False,
+            )
+        except requests.RequestException as exc:
+            raise RequestError("login request failed: {0}".format(exc)) from exc
         if response.status_code not in (200, 302, 303):
             raise LoginError(
                 "login failed with status {0}".format(response.status_code)
@@ -107,6 +115,20 @@ class RedlinkClient:
             int(self._device_id),
             setpoint,
             hold_minutes,
+        )
+        self._submit_control_changes(payload)
+
+    def set_cool_permanent_hold(self, setpoint: int) -> None:
+        payload = build_cool_permanent_hold_payload(
+            int(self._device_id),
+            setpoint,
+        )
+        self._submit_control_changes(payload)
+
+    def set_heat_permanent_hold(self, setpoint: int) -> None:
+        payload = build_heat_permanent_hold_payload(
+            int(self._device_id),
+            setpoint,
         )
         self._submit_control_changes(payload)
 

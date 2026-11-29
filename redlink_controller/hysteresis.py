@@ -22,26 +22,30 @@ def decide_action(
     state: ControllerState,
     heat_setpoint: Optional[float] = None,
     cool_setpoint: Optional[float] = None,
+    status_heat: Optional[int] = None,
+    status_cool: Optional[int] = None,
 ) -> Optional[HysteresisAction]:
     if temperature is None:
         return None
-    if config.control_mode == "schedule":
+    if config.control_mode != "hysteresis":
         return None
 
+    permanent_hold_required = _permanent_hold_required(status_heat, status_cool)
+
     if config.enable_heat and temperature <= config.heat_on_below:
-        if heat_setpoint != config.heat_off_at:
+        if heat_setpoint != config.heat_off_at or permanent_hold_required:
             return HysteresisAction(kind="heat", setpoint=config.heat_off_at)
 
     if config.enable_cool and temperature >= config.cool_on_above:
-        if cool_setpoint != config.cool_off_at:
+        if cool_setpoint != config.cool_off_at or permanent_hold_required:
             return HysteresisAction(kind="cool", setpoint=config.cool_off_at)
 
     if config.enable_heat and temperature >= config.heat_off_at:
-        if heat_setpoint != config.heat_on_below:
+        if heat_setpoint != config.heat_on_below or permanent_hold_required:
             return HysteresisAction(kind="heat-idle", setpoint=config.heat_on_below)
 
     if config.enable_cool and temperature <= config.cool_off_at:
-        if cool_setpoint != config.cool_on_above:
+        if cool_setpoint != config.cool_on_above or permanent_hold_required:
             return HysteresisAction(kind="cool-idle", setpoint=config.cool_on_above)
 
     mode = _resolve_mode(state, config, heat_setpoint, cool_setpoint)
@@ -51,12 +55,25 @@ def decide_action(
         return HysteresisAction(kind="cancel")
 
     override_action = _decide_hold_override_action(
-        temperature, config, state, heat_setpoint, cool_setpoint
+        temperature,
+        config,
+        state,
+        heat_setpoint,
+        cool_setpoint,
+        permanent_hold_required,
     )
     if override_action:
         return override_action
 
     return None
+
+
+def _permanent_hold_required(
+    status_heat: Optional[int],
+    status_cool: Optional[int],
+) -> bool:
+    status_is_known = status_heat is not None or status_cool is not None
+    return status_is_known and (status_heat != 2 or status_cool != 2)
 
 
 def _resolve_mode(
@@ -89,6 +106,7 @@ def _decide_hold_override_action(
     state: ControllerState,
     heat_setpoint: Optional[float],
     cool_setpoint: Optional[float],
+    permanent_hold_required: bool,
 ) -> Optional[HysteresisAction]:
     if config.control_mode != "hysteresis":
         return None
@@ -99,7 +117,7 @@ def _decide_hold_override_action(
             if state.last_action == "heat"
             else config.heat_on_below
         )
-        if heat_setpoint != expected:
+        if heat_setpoint != expected or permanent_hold_required:
             return HysteresisAction(kind=state.last_action, setpoint=expected)
 
     if state.last_action in ("cool", "cool-idle"):
@@ -108,25 +126,29 @@ def _decide_hold_override_action(
             if state.last_action == "cool"
             else config.cool_on_above
         )
-        if cool_setpoint != expected:
+        if cool_setpoint != expected or permanent_hold_required:
             return HysteresisAction(kind=state.last_action, setpoint=expected)
 
-    if state.mode == "heat" and heat_setpoint != config.heat_off_at:
+    if state.mode == "heat" and (
+        heat_setpoint != config.heat_off_at or permanent_hold_required
+    ):
         return HysteresisAction(kind="heat", setpoint=config.heat_off_at)
 
-    if state.mode == "cool" and cool_setpoint != config.cool_off_at:
+    if state.mode == "cool" and (
+        cool_setpoint != config.cool_off_at or permanent_hold_required
+    ):
         return HysteresisAction(kind="cool", setpoint=config.cool_off_at)
 
     if temperature is None:
         return None
 
     if config.enable_heat and not config.enable_cool:
-        if heat_setpoint != config.heat_on_below:
+        if heat_setpoint != config.heat_on_below or permanent_hold_required:
             return HysteresisAction(kind="heat-idle", setpoint=config.heat_on_below)
         return None
 
     if config.enable_cool and not config.enable_heat:
-        if cool_setpoint != config.cool_on_above:
+        if cool_setpoint != config.cool_on_above or permanent_hold_required:
             return HysteresisAction(kind="cool-idle", setpoint=config.cool_on_above)
         return None
 
@@ -134,12 +156,12 @@ def _decide_hold_override_action(
         heat_delta = abs(temperature - config.heat_on_below)
         cool_delta = abs(temperature - config.cool_on_above)
         if heat_delta <= cool_delta:
-            if heat_setpoint != config.heat_on_below:
+            if heat_setpoint != config.heat_on_below or permanent_hold_required:
                 return HysteresisAction(
                     kind="heat-idle", setpoint=config.heat_on_below
                 )
         else:
-            if cool_setpoint != config.cool_on_above:
+            if cool_setpoint != config.cool_on_above or permanent_hold_required:
                 return HysteresisAction(
                     kind="cool-idle", setpoint=config.cool_on_above
                 )

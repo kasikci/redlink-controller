@@ -1,10 +1,23 @@
 const configForm = document.getElementById("config-form");
 const errorBanner = document.getElementById("error-banner");
-const statusPill = document.getElementById("status-pill");
+const connectionBadge = document.getElementById("connection-badge");
 const modeHysteresisButton = document.getElementById("mode-hysteresis");
+const modeManualButton = document.getElementById("mode-manual");
 const modeScheduleButton = document.getElementById("mode-schedule");
+const systemHeatButton = document.getElementById("system-heat");
+const systemCoolButton = document.getElementById("system-cool");
+const thermostatDial = document.getElementById("thermostat-dial");
+const bandInput = document.getElementById("hysteresis-band");
+const workingIndicator = document.getElementById("working-indicator");
 
 let currentControlMode = "hysteresis";
+let pendingControlMode = "hysteresis";
+let currentConfig = {};
+let latestSnapshot = null;
+let selectedSystem = "heat";
+let desiredTarget = 70;
+let isDraggingDial = false;
+let isWorking = false;
 
 async function apiGet(path) {
   const response = await fetch(path);
@@ -17,9 +30,7 @@ async function apiGet(path) {
 async function apiPost(path, payload) {
   const response = await fetch(path, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
   if (!response.ok) {
@@ -38,189 +49,9 @@ function updateError(message) {
   errorBanner.textContent = message;
 }
 
-function setText(id, value) {
-  const el = document.getElementById(id);
-  if (el) {
-    el.textContent = value ?? "--";
-  }
-}
-
-function formatTemp(value) {
-  if (value === null || value === undefined) {
-    return "--";
-  }
-  return Number(value).toFixed(1);
-}
-
-function formatMaybe(value, suffix = "") {
-  if (value === null || value === undefined || value === "") {
-    return "--";
-  }
-  return `${value}${suffix}`;
-}
-
-function formatHoldUntil(value) {
-  if (value === null || value === undefined || value === "") {
-    return "--";
-  }
-  if (typeof value === "string" && value.includes(":")) {
-    return value;
-  }
-  const totalMinutes = Number(value);
-  if (!Number.isFinite(totalMinutes)) {
-    return String(value);
-  }
-  const minutes = Math.max(0, Math.round(totalMinutes)) % (24 * 60);
-  const hours24 = Math.floor(minutes / 60);
-  const mins = minutes % 60;
-  const suffix = hours24 >= 12 ? "PM" : "AM";
-  const hours12 = ((hours24 + 11) % 12) + 1;
-  return `${hours12}:${String(mins).padStart(2, "0")} ${suffix}`;
-}
-
-function renderSnapshot(snapshot) {
-  if (!snapshot) {
-    return;
-  }
-  const status = snapshot.status || {};
-  const controller = snapshot.controller || {};
-  const config = snapshot.config || {};
-
-  setText("temperature", formatTemp(status.temperature));
-  setText("hold-until", formatHoldUntil(status.hold_until));
-  setText(
-    "setpoints",
-    `${formatMaybe(status.heat_setpoint)} / ${formatMaybe(status.cool_setpoint)}`
-  );
-  setText("mode", controller.mode || "idle");
-  setText("service-status", snapshot.error ? "Attention" : "Online");
-  updateError(snapshot.error || "");
-
-  const pillText = controller.mode ? controller.mode.toUpperCase() : "IDLE";
-  statusPill.textContent = pillText;
-  statusPill.classList.remove("cool", "heat");
-  if (controller.mode === "cool") {
-    statusPill.classList.add("cool");
-  }
-  if (controller.mode === "heat") {
-    statusPill.classList.add("heat");
-  }
-}
-
-function fillConfig(config) {
-  if (!config) {
-    return;
-  }
-  const controlMode = config.control_mode || "hysteresis";
-  currentControlMode = controlMode;
-  applyControlModeUi(controlMode);
-  document.getElementById("enable-heat").checked = config.enable_heat ?? true;
-  document.getElementById("enable-cool").checked = config.enable_cool ?? true;
-  document.getElementById("heat-on").value = config.heat_on_below ?? "";
-  document.getElementById("heat-off").value = config.heat_off_at ?? "";
-  document.getElementById("cool-on").value = config.cool_on_above ?? "";
-  document.getElementById("cool-off").value = config.cool_off_at ?? "";
-  document.getElementById("hold-minutes").value = config.hold_minutes ?? "";
-  document.getElementById("poll-interval").value =
-    config.poll_interval_seconds ?? "";
-
-  const configPill = document.getElementById("config-status");
-  if (config.has_password) {
-    configPill.textContent = "Configured";
-    configPill.classList.remove("neutral");
-  } else {
-    configPill.textContent = "Missing";
-    configPill.classList.add("neutral");
-  }
-}
-
-function collectConfig() {
-  const payload = {
-    enable_heat: document.getElementById("enable-heat").checked,
-    enable_cool: document.getElementById("enable-cool").checked,
-    heat_on_below: numberValue("heat-on"),
-    heat_off_at: numberValue("heat-off"),
-    cool_on_above: numberValue("cool-on"),
-    cool_off_at: numberValue("cool-off"),
-    hold_minutes: numberValue("hold-minutes"),
-    poll_interval_seconds: numberValue("poll-interval"),
-  };
-
-  return payload;
-}
-
-function applyControlModeUi(mode) {
-  const hysteresisActive = mode === "hysteresis";
-  if (modeHysteresisButton) {
-    modeHysteresisButton.classList.toggle("active", hysteresisActive);
-    modeHysteresisButton.setAttribute("aria-pressed", String(hysteresisActive));
-  }
-  if (modeScheduleButton) {
-    modeScheduleButton.classList.toggle("active", !hysteresisActive);
-    modeScheduleButton.setAttribute("aria-pressed", String(!hysteresisActive));
-  }
-  const hysteresisCard = document.getElementById("hysteresis-card");
-  if (hysteresisCard) {
-    hysteresisCard.hidden = !hysteresisActive;
-  }
-  const manualCard = document.getElementById("manual-card");
-  if (manualCard) {
-    manualCard.classList.toggle("full-span", !hysteresisActive);
-  }
-  const scheduleNote = document.getElementById("schedule-note");
-  if (scheduleNote) {
-    scheduleNote.hidden = hysteresisActive;
-  }
-}
-
-async function setControlMode(mode) {
-  if (!mode || mode === currentControlMode) {
-    return;
-  }
-  currentControlMode = mode;
-  applyControlModeUi(mode);
-  try {
-    const updated = await apiPost("/api/config", { control_mode: mode });
-    fillConfig(updated);
-    await refreshStatus();
-  } catch (error) {
-    updateError(error.message || "Failed to set control mode");
-    await refreshConfig();
-  }
-}
-
 function numberValue(id) {
   const value = document.getElementById(id).value;
-  if (value === "") {
-    return undefined;
-  }
-  return Number(value);
-}
-
-function stringValue(id) {
-  return document.getElementById(id).value.trim();
-}
-
-async function refreshStatus() {
-  try {
-    const snapshot = await apiGet("/api/status");
-    renderSnapshot(snapshot);
-  } catch (error) {
-    updateError(error.message || "Failed to load status");
-  }
-}
-
-async function refreshConfig() {
-  try {
-    const config = await apiGet("/api/config");
-    fillConfig(config);
-  } catch (error) {
-    updateError(error.message || "Failed to load config");
-  }
-}
-
-async function sendCommand(action, payload = {}) {
-  await apiPost("/api/command", { action, ...payload });
+  return value === "" ? undefined : Number(value);
 }
 
 function requireNumber(id, label) {
@@ -231,78 +62,361 @@ function requireNumber(id, label) {
   return value;
 }
 
-function bindEvents() {
-  configForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    try {
-      const payload = collectConfig();
-      const updated = await apiPost("/api/config", payload);
-      const passwordField = document.getElementById("password");
-      if (passwordField) {
-        passwordField.value = "";
-      }
-      fillConfig(updated);
-      await refreshStatus();
-    } catch (error) {
-      updateError(error.message || "Failed to save config");
-    }
-  });
+function stringValue(id) {
+  return document.getElementById(id).value.trim();
+}
 
-  if (modeHysteresisButton) {
-    modeHysteresisButton.addEventListener("click", async () => {
-      await setControlMode("hysteresis");
-    });
+function titleForControlMode(mode) {
+  if (mode === "manual") return "Manual";
+  if (mode === "schedule") return "Schedule";
+  return "Hysteresis";
+}
+
+function renderSnapshot(snapshot) {
+  if (!snapshot) return;
+  latestSnapshot = snapshot;
+
+  const status = snapshot.status || {};
+  const controller = snapshot.controller || {};
+  const hasError = Boolean(snapshot.error);
+
+  document.getElementById("temperature").textContent = status.temperature == null
+    ? "--"
+    : `${Math.round(Number(status.temperature))}°`;
+  document.getElementById("service-status").textContent = hasError ? "Attention" : "Online";
+  connectionBadge.classList.toggle("attention", hasError);
+  updateError(snapshot.error || "");
+  renderDial(controller.mode || null);
+  fillManualDefaults(status, snapshot.config || currentConfig);
+}
+
+function fillConfig(config) {
+  if (!config) return;
+  currentConfig = { ...config };
+  currentControlMode = config.control_mode || "hysteresis";
+  pendingControlMode = currentControlMode;
+  applyControlModeUi(pendingControlMode);
+
+  bandInput.value = config.hysteresis_band ?? 1;
+  selectedSystem = config.enable_cool && !config.enable_heat ? "cool" : "heat";
+  desiredTarget = CenteredHysteresis.targetFromConfig(currentConfig, selectedSystem);
+  applySystemUi(selectedSystem, false);
+
+  document.getElementById("config-enable-heat").checked = Boolean(config.enable_heat);
+  document.getElementById("config-enable-cool").checked = Boolean(config.enable_cool);
+  document.getElementById("heat-on-below").value = config.heat_on_below ?? "";
+  document.getElementById("heat-off-at").value = config.heat_off_at ?? "";
+  document.getElementById("cool-on-above").value = config.cool_on_above ?? "";
+  document.getElementById("cool-off-at").value = config.cool_off_at ?? "";
+  document.getElementById("poll-interval").value = config.poll_interval_seconds ?? "";
+  document.getElementById("control-mode-label").textContent = titleForControlMode(currentControlMode);
+  document.getElementById("band-section").hidden = currentControlMode !== "hysteresis";
+  updateHysteresisSummary();
+  renderDial(latestSnapshot?.controller?.mode || null);
+}
+
+function fillManualDefaults(status, config) {
+  const dialog = document.getElementById("manual-dialog");
+  if (dialog.open) return;
+
+  document.getElementById("manual-heat-setpoint").value = status.heat_setpoint ?? 70;
+  document.getElementById("manual-cool-setpoint").value = status.cool_setpoint ?? 76;
+  document.getElementById("manual-heat-hold").value = config.hold_minutes ?? 60;
+  document.getElementById("manual-cool-hold").value = config.hold_minutes ?? 60;
+  document.getElementById("manual-fan-mode").value = status.fan_mode === 1 ? "on" : "auto";
+}
+
+function applySystemUi(mode, updateTarget = true) {
+  selectedSystem = mode === "cool" ? "cool" : "heat";
+  systemHeatButton.classList.toggle("active", selectedSystem === "heat");
+  systemHeatButton.setAttribute("aria-pressed", String(selectedSystem === "heat"));
+  systemCoolButton.classList.toggle("active", selectedSystem === "cool");
+  systemCoolButton.setAttribute("aria-pressed", String(selectedSystem === "cool"));
+
+  if (updateTarget) {
+    desiredTarget = CenteredHysteresis.targetFromConfig(currentConfig, selectedSystem);
   }
-  if (modeScheduleButton) {
-    modeScheduleButton.addEventListener("click", async () => {
-      await setControlMode("schedule");
-    });
+  renderDial(latestSnapshot?.controller?.mode || null);
+  updateHysteresisSummary();
+}
+
+function applyControlModeUi(mode) {
+  const view = ControlMode.controlModeView(mode);
+  modeHysteresisButton.classList.toggle("active", view.hysteresisActive);
+  modeHysteresisButton.setAttribute("aria-pressed", String(view.hysteresisActive));
+  modeManualButton.classList.toggle("active", view.manualActive);
+  modeManualButton.setAttribute("aria-pressed", String(view.manualActive));
+  modeScheduleButton.classList.toggle("active", view.scheduleActive);
+  modeScheduleButton.setAttribute("aria-pressed", String(view.scheduleActive));
+  document.getElementById("schedule-note").textContent = view.note;
+}
+
+function initializeDialTicks() {
+  const ticks = document.getElementById("dial-ticks");
+  for (let index = 0; index <= 50; index += 1) {
+    const tick = document.createElement("span");
+    tick.className = `dial-tick${index % 5 === 0 ? " major" : ""}`;
+    tick.style.setProperty("--tick-angle", `${225 + (270 * index / 50)}deg`);
+    tick.dataset.progress = String(index / 50);
+    ticks.appendChild(tick);
   }
+}
 
-  document.getElementById("manual-heat").addEventListener("click", async () => {
-    try {
-      await sendCommand("heat", {
-        setpoint: requireNumber("manual-heat-setpoint", "Heat setpoint"),
-        hold_minutes: numberValue("manual-heat-hold"),
-      });
-      await refreshStatus();
-    } catch (error) {
-      updateError(error.message || "Heat command failed");
-    }
+function renderDial(operatingMode) {
+  const roundedTarget = Math.round(desiredTarget);
+  const progress = (roundedTarget - ThermostatDial.minimum)
+    / (ThermostatDial.maximum - ThermostatDial.minimum);
+
+  thermostatDial.classList.toggle("heat", selectedSystem === "heat");
+  thermostatDial.classList.toggle("cool", selectedSystem === "cool");
+  thermostatDial.setAttribute("aria-label", `${selectedSystem === "heat" ? "Heat" : "Cool"} temperature`);
+  thermostatDial.setAttribute("aria-valuenow", String(roundedTarget));
+  document.getElementById("dial-target").textContent = `${roundedTarget}°`;
+  document.getElementById("dial-status").textContent = ThermostatDial.statusLabel(
+    selectedSystem,
+    operatingMode
+  );
+  document.getElementById("dial-marker").style.setProperty(
+    "--marker-angle",
+    `${ThermostatDial.degreesForValue(roundedTarget) + 90}deg`
+  );
+  document.querySelectorAll(".dial-tick").forEach((tick) => {
+    tick.classList.toggle("active", Number(tick.dataset.progress) <= progress);
   });
 
-  document.getElementById("manual-cool").addEventListener("click", async () => {
-    try {
-      await sendCommand("cool", {
-        setpoint: requireNumber("manual-cool-setpoint", "Cool setpoint"),
-        hold_minutes: numberValue("manual-cool-hold"),
-      });
-      await refreshStatus();
-    } catch (error) {
-      updateError(error.message || "Cool command failed");
-    }
+  const modeColor = selectedSystem === "cool" ? "var(--cool)" : "var(--heat)";
+  bandInput.style.setProperty("--mode-color", modeColor);
+}
+
+function updateHysteresisSummary() {
+  const band = Math.round(Number(bandInput.value));
+  const target = Math.round(desiredTarget);
+  document.getElementById("hysteresis-band-value").textContent = `±${band}°F`;
+  const start = selectedSystem === "cool" ? target + band : target - band;
+  const stop = selectedSystem === "cool" ? target - band : target + band;
+  const summary = document.getElementById("hysteresis-summary");
+  summary.replaceChildren();
+  const startLabel = document.createElement("span");
+  startLabel.textContent = `Starts ${start}°`;
+  const stopLabel = document.createElement("span");
+  stopLabel.textContent = `Stops ${stop}°`;
+  summary.append(startLabel, stopLabel);
+}
+
+function setWorking(working) {
+  isWorking = working;
+  workingIndicator.hidden = !working;
+  thermostatDial.setAttribute("aria-disabled", String(working));
+  bandInput.disabled = working;
+}
+
+async function applyHysteresisTarget() {
+  if (isWorking) return;
+  setWorking(true);
+  updateError("");
+  try {
+    const update = CenteredHysteresis.centeredHysteresisUpdate(
+      { ...currentConfig, hysteresis_band: Number(bandInput.value) },
+      selectedSystem,
+      desiredTarget
+    );
+    const updated = await apiPost("/api/config", update);
+    fillConfig(updated);
+    await refreshStatus();
+  } catch (error) {
+    updateError(error.message || "Failed to apply temperature");
+    await refreshConfig();
+  } finally {
+    setWorking(false);
+  }
+}
+
+function updateDialFromPointer(event) {
+  const rect = thermostatDial.getBoundingClientRect();
+  desiredTarget = ThermostatDial.valueAtPoint(
+    event.clientX - rect.left,
+    event.clientY - rect.top,
+    rect.width,
+    rect.height
+  );
+  renderDial(latestSnapshot?.controller?.mode || null);
+  updateHysteresisSummary();
+}
+
+async function refreshStatus() {
+  try {
+    renderSnapshot(await apiGet("/api/status"));
+  } catch (error) {
+    connectionBadge.classList.add("attention");
+    document.getElementById("service-status").textContent = "Attention";
+    updateError(error.message || "Failed to load status");
+  }
+}
+
+async function refreshConfig() {
+  try {
+    fillConfig(await apiGet("/api/config"));
+  } catch (error) {
+    updateError(error.message || "Failed to load configuration");
+  }
+}
+
+async function refreshAll() {
+  await Promise.all([refreshConfig(), refreshStatus()]);
+}
+
+async function sendCommand(action, payload = {}) {
+  if (isWorking) return;
+  setWorking(true);
+  updateError("");
+  try {
+    await apiPost("/api/command", { action, ...payload });
+    await refreshAll();
+  } catch (error) {
+    updateError(error.message || "Command failed");
+  } finally {
+    setWorking(false);
+  }
+}
+
+function collectSettings() {
+  const heatOnBelow = requireNumber("heat-on-below", "Heat on threshold");
+  const heatOffAt = requireNumber("heat-off-at", "Heat off threshold");
+  const coolOnAbove = requireNumber("cool-on-above", "Cool on threshold");
+  const coolOffAt = requireNumber("cool-off-at", "Cool off threshold");
+  if (heatOnBelow > heatOffAt) {
+    throw new Error("Heat on threshold must not exceed the heat off threshold");
+  }
+  if (coolOnAbove < coolOffAt) {
+    throw new Error("Cool on threshold must not be below the cool off threshold");
+  }
+  return {
+    control_mode: pendingControlMode,
+    enable_heat: document.getElementById("config-enable-heat").checked,
+    enable_cool: document.getElementById("config-enable-cool").checked,
+    heat_on_below: heatOnBelow,
+    heat_off_at: heatOffAt,
+    cool_on_above: coolOnAbove,
+    cool_off_at: coolOffAt,
+    poll_interval_seconds: requireNumber("poll-interval", "Poll interval"),
+  };
+}
+
+function bindDialogs() {
+  const menuDialog = document.getElementById("controller-menu");
+  document.getElementById("menu-button").addEventListener("click", () => {
+    menuDialog.showModal();
   });
 
-  document.getElementById("manual-fan").addEventListener("click", async () => {
-    try {
-      await sendCommand("fan", { mode: stringValue("manual-fan-mode") });
-      await refreshStatus();
-    } catch (error) {
-      updateError(error.message || "Fan command failed");
-    }
+  document.querySelectorAll("[data-close-dialog]").forEach((button) => {
+    button.addEventListener("click", () => button.closest("dialog").close());
   });
 
-  document.getElementById("manual-cancel").addEventListener("click", async () => {
-    try {
-      await sendCommand("cancel");
-      await refreshStatus();
-    } catch (error) {
-      updateError(error.message || "Cancel failed");
-    }
+  document.querySelectorAll("[data-open-dialog]").forEach((button) => {
+    button.addEventListener("click", () => {
+      button.closest("dialog")?.close();
+      document.getElementById(button.dataset.openDialog).showModal();
+    });
+  });
+
+  document.querySelectorAll("dialog").forEach((dialog) => {
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+  });
+
+  document.getElementById("refresh-button").addEventListener("click", async () => {
+    menuDialog.close();
+    await refreshAll();
   });
 }
 
+function bindEvents() {
+  configForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setWorking(true);
+    updateError("");
+    try {
+      const updated = await apiPost("/api/config", collectSettings());
+      fillConfig(updated);
+      document.getElementById("settings-dialog").close();
+      await refreshStatus();
+    } catch (error) {
+      updateError(error.message || "Failed to save settings");
+    } finally {
+      setWorking(false);
+    }
+  });
+
+  [
+    [modeHysteresisButton, "hysteresis"],
+    [modeManualButton, "manual"],
+    [modeScheduleButton, "schedule"],
+  ].forEach(([button, mode]) => {
+    button.addEventListener("click", () => {
+      pendingControlMode = mode;
+      applyControlModeUi(mode);
+    });
+  });
+
+  systemHeatButton.addEventListener("click", () => applySystemUi("heat"));
+  systemCoolButton.addEventListener("click", () => applySystemUi("cool"));
+
+  bandInput.addEventListener("input", updateHysteresisSummary);
+  bandInput.addEventListener("change", applyHysteresisTarget);
+
+  thermostatDial.addEventListener("pointerdown", (event) => {
+    if (isWorking) return;
+    isDraggingDial = true;
+    thermostatDial.setPointerCapture(event.pointerId);
+    updateDialFromPointer(event);
+  });
+  thermostatDial.addEventListener("pointermove", (event) => {
+    if (isDraggingDial) updateDialFromPointer(event);
+  });
+  thermostatDial.addEventListener("pointerup", async (event) => {
+    if (!isDraggingDial) return;
+    updateDialFromPointer(event);
+    isDraggingDial = false;
+    thermostatDial.releasePointerCapture(event.pointerId);
+    await applyHysteresisTarget();
+  });
+  thermostatDial.addEventListener("pointercancel", () => {
+    isDraggingDial = false;
+  });
+  thermostatDial.addEventListener("keydown", async (event) => {
+    if (isWorking || !["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"].includes(event.key)) {
+      return;
+    }
+    event.preventDefault();
+    const delta = ["ArrowUp", "ArrowRight"].includes(event.key) ? 1 : -1;
+    desiredTarget = Math.min(
+      ThermostatDial.maximum,
+      Math.max(ThermostatDial.minimum, desiredTarget + delta)
+    );
+    renderDial(latestSnapshot?.controller?.mode || null);
+    updateHysteresisSummary();
+    await applyHysteresisTarget();
+  });
+
+  document.getElementById("manual-heat").addEventListener("click", () => sendCommand("heat", {
+    setpoint: requireNumber("manual-heat-setpoint", "Heat setpoint"),
+    hold_minutes: numberValue("manual-heat-hold"),
+  }));
+  document.getElementById("manual-cool").addEventListener("click", () => sendCommand("cool", {
+    setpoint: requireNumber("manual-cool-setpoint", "Cool setpoint"),
+    hold_minutes: numberValue("manual-cool-hold"),
+  }));
+  document.getElementById("manual-fan").addEventListener("click", () => sendCommand("fan", {
+    mode: stringValue("manual-fan-mode"),
+  }));
+  document.getElementById("manual-cancel").addEventListener("click", () => sendCommand("cancel"));
+
+  bindDialogs();
+}
+
+initializeDialTicks();
 bindEvents();
-refreshConfig();
-refreshStatus();
+applySystemUi("heat", false);
+refreshAll();
 setInterval(refreshStatus, 10000);

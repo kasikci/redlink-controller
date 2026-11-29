@@ -3,8 +3,10 @@ import datetime
 from redlink_controller.models import SystemSwitch
 from redlink_controller.payloads import (
     build_cancel_hold_payload,
+    build_cool_permanent_hold_payload,
     build_cool_hold_payload,
     build_fan_payload,
+    build_heat_permanent_hold_payload,
     build_heat_hold_payload,
     compute_next_period_slot,
 )
@@ -28,6 +30,26 @@ def test_build_heat_hold_payload_sets_switch_and_period() -> None:
     payload = build_heat_hold_payload(123, 68, 30, now=now)
     assert payload["HeatSetpoint"] == 68
     assert payload["HeatNextPeriod"] == 27
+    assert payload["SystemSwitch"] == int(SystemSwitch.HEAT)
+
+
+def test_build_cool_permanent_hold_payload_has_no_end_period() -> None:
+    payload = build_cool_permanent_hold_payload(123, 72)
+
+    assert payload["CoolSetpoint"] == 72
+    assert payload["CoolNextPeriod"] is None
+    assert payload["StatusCool"] == 2
+    assert payload["StatusHeat"] == 2
+    assert payload["SystemSwitch"] == int(SystemSwitch.COOL)
+
+
+def test_build_heat_permanent_hold_payload_has_no_end_period() -> None:
+    payload = build_heat_permanent_hold_payload(123, 68)
+
+    assert payload["HeatSetpoint"] == 68
+    assert payload["HeatNextPeriod"] is None
+    assert payload["StatusCool"] == 2
+    assert payload["StatusHeat"] == 2
     assert payload["SystemSwitch"] == int(SystemSwitch.HEAT)
 
 

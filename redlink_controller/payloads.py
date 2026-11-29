@@ -66,6 +66,38 @@ def build_heat_hold_payload(
     return payload
 
 
+def build_cool_permanent_hold_payload(
+    device_id: int,
+    setpoint: int,
+) -> Dict[str, Optional[int]]:
+    payload = build_base_payload(device_id)
+    payload.update(
+        {
+            "CoolSetpoint": int(setpoint),
+            "StatusCool": 2,
+            "StatusHeat": 2,
+            "SystemSwitch": int(SystemSwitch.COOL),
+        }
+    )
+    return payload
+
+
+def build_heat_permanent_hold_payload(
+    device_id: int,
+    setpoint: int,
+) -> Dict[str, Optional[int]]:
+    payload = build_base_payload(device_id)
+    payload.update(
+        {
+            "HeatSetpoint": int(setpoint),
+            "StatusCool": 2,
+            "StatusHeat": 2,
+            "SystemSwitch": int(SystemSwitch.HEAT),
+        }
+    )
+    return payload
+
+
 def build_cancel_hold_payload(device_id: int) -> Dict[str, Optional[int]]:
     payload = build_base_payload(device_id)
     payload.update({"StatusCool": 0, "StatusHeat": 0})

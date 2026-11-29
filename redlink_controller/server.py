@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 
-from .config import DEFAULT_CONFIG_PATH, ensure_config, update_config
+from .config import DEFAULT_CONFIG_PATH, ensure_config
 from .service import HysteresisService
 
 logger = logging.getLogger(__name__)
@@ -44,13 +44,14 @@ def create_app(config_path: str) -> FastAPI:
         payload = await request.json()
         if not isinstance(payload, dict):
             raise HTTPException(status_code=400, detail="config payload must be JSON object")
-        updated = update_config(config_path, payload)
+        updated = service.update_configuration(payload)
         logger.info(
             "Config updated via API: control_mode=%s "
-            "enable_heat=%s enable_cool=%s heat_on_below=%s "
+            "hysteresis_band=%s enable_heat=%s enable_cool=%s heat_on_below=%s "
             "heat_off_at=%s cool_on_above=%s cool_off_at=%s hold_minutes=%s "
             "poll_interval_seconds=%s",
             updated.control_mode,
+            updated.hysteresis_band,
             updated.enable_heat,
             updated.enable_cool,
             updated.heat_on_below,

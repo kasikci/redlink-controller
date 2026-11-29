@@ -1,102 +1,779 @@
+import Foundation
 import SwiftUI
+
+struct ThermostatDialScale: Equatable {
+    let minimum: Double
+    let maximum: Double
+
+    private let startDegrees = 135.0
+    private let sweepDegrees = 270.0
+
+    func fraction(for value: Double) -> Double {
+        let clamped = min(max(value, minimum), maximum)
+        return (clamped - minimum) / (maximum - minimum)
+    }
+
+    func degrees(for value: Double) -> Double {
+        startDegrees + (fraction(for: value) * sweepDegrees)
+    }
+
+    func value(atDegrees degrees: Double) -> Double {
+        let clamped = min(max(degrees, startDegrees), startDegrees + sweepDegrees)
+        let fraction = (clamped - startDegrees) / sweepDegrees
+        return (minimum + (fraction * (maximum - minimum))).rounded()
+    }
+
+    func committedValue(_ value: Double) -> Double {
+        min(max(value, minimum), maximum).rounded()
+    }
+
+    func value(at location: CGPoint, in size: CGSize) -> Double {
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        var degrees = atan2(location.y - center.y, location.x - center.x) * 180 / .pi
+        if degrees < 0 {
+            degrees += 360
+        }
+
+        if degrees < startDegrees {
+            if degrees > 45 {
+                degrees = degrees >= 90 ? startDegrees : startDegrees + sweepDegrees
+            } else {
+                degrees += 360
+            }
+        }
+        return value(atDegrees: degrees)
+    }
+}
+
+struct HysteresisBandScale: Equatable {
+    let maximum = 3.0
+
+    func fraction(for value: Double) -> Double {
+        min(max(value.rounded(), 0), maximum) / maximum
+    }
+
+    func value(atX x: Double, width: Double) -> Double {
+        guard width > 0 else { return 0 }
+        let fraction = min(max(x / width, 0), 1)
+        return (fraction * maximum).rounded()
+    }
+}
 
 struct ContentView: View {
     @ObservedObject var settings: AppSettings
-    @ObservedObject var connectionMonitor: ConnectionMonitor
+    @ObservedObject var controller: ClimateController
 
-    @State private var loadState: LoadState = .loading
-    @State private var reloadToken = UUID()
-    @State private var showingSettings = false
+    @State private var activeSheet: ControlSheet?
 
     var body: some View {
-        ZStack {
-            WebView(url: settings.controllerURL, loadState: $loadState)
-                .id(reloadToken)
-                .ignoresSafeArea()
+        ScrollView {
+            VStack(spacing: 18) {
+                thermostatCard
 
-            overlayView
+                if let error = controller.errorMessage, !error.isEmpty {
+                    errorCard(error)
+                }
+            }
+            .padding()
         }
+        .background(Color(uiColor: .systemGroupedBackground))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showingSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityLabel("Server Settings")
+                controlMenu
             }
         }
-        .sheet(isPresented: $showingSettings) {
-            SettingsView(settings: settings)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .manual:
+                ManualControlView(settings: settings, controller: controller)
+            case .hysteresis:
+                HysteresisView(settings: settings, controller: controller)
+            case .server:
+                SettingsView(settings: settings)
+            }
+        }
+        .refreshable {
+            await controller.refresh(baseURL: settings.controllerURL)
         }
         .onAppear {
-            connectionMonitor.checkHealth(url: settings.healthURL)
+            controller.start(baseURL: settings.controllerURL)
         }
-        .onChange(of: settings.controllerURL) { _ in
-            reloadToken = UUID()
-            loadState = .loading
-            connectionMonitor.checkHealth(url: settings.healthURL)
+        .onDisappear {
+            controller.stop()
+        }
+        .onChange(of: settings.controllerURL) { newURL in
+            controller.start(baseURL: newURL)
         }
     }
 
-    @ViewBuilder
-    private var overlayView: some View {
-        switch connectionMonitor.status {
-        case .checking:
-            statusCard(text: "Connecting to server...")
-        case let .failed(message):
-            failureCard(message: message)
-        default:
-            if case let .failed(message) = loadState {
-                failureCard(message: message)
-            } else if loadState == .loading {
-                statusCard(text: "Loading controller...")
+    private var thermostatCard: some View {
+        VStack(spacing: 20) {
+            HStack {
+                Label(controller.controlMode, systemImage: "slider.horizontal.3")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                connectionBadge
+            }
+
+            modeSelector
+
+            ThermostatDial(
+                temperature: $controller.desiredTemperature,
+                currentTemperature: controller.currentTemperature,
+                mode: controller.selectedMode,
+                operatingMode: controller.operatingMode,
+                onCommit: { value in
+                    controller.desiredTemperature = value
+                    Task {
+                        await controller.setHysteresisTarget(baseURL: settings.controllerURL)
+                    }
+                }
+            )
+            .frame(maxWidth: 310)
+            .allowsHitTesting(!controller.isWorking && controller.currentTemperature != nil)
+
+            if controller.controlMode == "Hysteresis" {
+                hysteresisBandControl
+            }
+
+            if controller.isWorking {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Applying hysteresis target")
             }
         }
+        .frame(maxWidth: .infinity)
+        .padding(22)
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
-    private func statusCard(text: String) -> some View {
-        VStack(spacing: 12) {
-            ProgressView(text)
+    private var hysteresisBandControl: some View {
+        HysteresisBandRail(
+            band: $controller.hysteresisBand,
+            target: controller.desiredTemperature,
+            mode: controller.selectedMode,
+            isDisabled: controller.isWorking
+        ) {
+            Task {
+                await controller.setHysteresisBand(
+                    baseURL: settings.controllerURL
+                )
+            }
         }
-        .padding(18)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .shadow(radius: 16)
-        .padding()
+        .padding(.horizontal, 8)
     }
 
-    private func failureCard(message: String) -> some View {
-        VStack(spacing: 12) {
-            Text("Unable to reach the controller")
-                .font(.title3)
-                .bold()
+    private var modeSelector: some View {
+        HStack(spacing: 6) {
+            ForEach(TemperatureMode.allCases, id: \.self) { mode in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        controller.selectMode(mode)
+                    }
+                } label: {
+                    Label(mode.title, systemImage: mode.icon)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .foregroundStyle(controller.selectedMode == mode ? .white : mode.color)
+                        .background(controller.selectedMode == mode ? mode.color : Color.clear)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(controller.selectedMode == mode ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Color(uiColor: .tertiarySystemFill))
+        .clipShape(Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Temperature mode")
+    }
+
+    private var controlMenu: some View {
+        Menu {
+            Button {
+                activeSheet = .manual
+            } label: {
+                Label("Manual Control", systemImage: "hand.tap")
+            }
+
+            Button {
+                activeSheet = .hysteresis
+            } label: {
+                Label("Control Settings", systemImage: "waveform.path.ecg")
+            }
+
+            Divider()
+
+            Button {
+                Task {
+                    await controller.refresh(baseURL: settings.controllerURL)
+                }
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
+
+            Button {
+                activeSheet = .server
+            } label: {
+                Label("Server Settings", systemImage: "network")
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal")
+        }
+        .accessibilityLabel("Controller Menu")
+    }
+
+    private var connectionBadge: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(connectionColor)
+                .frame(width: 8, height: 8)
+            Text(connectionLabel)
+                .font(.caption.weight(.semibold))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(connectionColor.opacity(0.12))
+        .clipShape(Capsule())
+    }
+
+    private func errorCard(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Controller needs attention", systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .foregroundStyle(.orange)
             Text(message)
-                .font(.body)
-                .foregroundStyle(.secondary)
-            Text("URL: \(settings.controllerURL.absoluteString)")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            HStack(spacing: 12) {
+            HStack {
                 Button("Retry") {
-                    loadState = .loading
-                    reloadToken = UUID()
-                    connectionMonitor.checkHealth(url: settings.healthURL)
+                    Task {
+                        await controller.refresh(baseURL: settings.controllerURL)
+                    }
                 }
                 .buttonStyle(.borderedProminent)
 
-                Button("Edit Server") {
-                    showingSettings = true
+                Button("Server Settings") {
+                    activeSheet = .server
                 }
                 .buttonStyle(.bordered)
             }
         }
-        .padding(20)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(radius: 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
+        .background(Color.orange.opacity(0.09))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var connectionLabel: String {
+        switch controller.connectionStatus {
+        case .idle: return "Idle"
+        case .connecting: return "Connecting"
+        case .connected: return "Online"
+        case .failed: return "Attention"
+        }
+    }
+
+    private var connectionColor: Color {
+        switch controller.connectionStatus {
+        case .connected: return .green
+        case .failed: return .orange
+        default: return .secondary
+        }
+    }
+}
+
+private struct HysteresisBandRail: View {
+    @Binding var band: Double
+
+    let target: Double
+    let mode: TemperatureMode
+    let isDisabled: Bool
+    let onCommit: () -> Void
+
+    private let scale = HysteresisBandScale()
+    private let thumbSize = 44.0
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text("Comfort band")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("±\(Int(band))°F")
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+
+            GeometryReader { proxy in
+                let trackWidth = max(proxy.size.width - thumbSize, 1)
+                let progress = scale.fraction(for: band)
+                let thumbOffset = trackWidth * progress
+
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.1))
+                        .frame(width: trackWidth, height: 8)
+                        .offset(x: thumbSize / 2)
+
+                    Capsule()
+                        .fill(mode.color)
+                        .frame(width: max(thumbOffset, 4), height: 8)
+                        .offset(x: thumbSize / 2)
+
+                    ForEach(0...3, id: \.self) { value in
+                        Capsule()
+                            .fill(Color.white.opacity(value <= Int(band) ? 0.9 : 0.35))
+                            .frame(width: 3, height: 15)
+                            .position(
+                                x: (thumbSize / 2) + (trackWidth * Double(value) / 3),
+                                y: proxy.size.height / 2
+                            )
+                    }
+
+                    Circle()
+                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                        .frame(width: thumbSize, height: thumbSize)
+                        .overlay {
+                            Text("\(Int(band))°")
+                                .font(.subheadline.monospacedDigit().weight(.bold))
+                                .foregroundStyle(mode.color)
+                        }
+                        .shadow(color: .black.opacity(0.45), radius: 7, y: 4)
+                        .offset(x: thumbOffset)
+                        .animation(.easeOut(duration: 0.12), value: band)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { gesture in
+                            band = scale.value(
+                                atX: gesture.location.x - (thumbSize / 2),
+                                width: trackWidth
+                            )
+                        }
+                        .onEnded { _ in onCommit() }
+                )
+            }
+            .frame(height: 52)
+
+            HStack {
+                ForEach(0...3, id: \.self) { value in
+                    Text("\(value)")
+                    if value < 3 { Spacer() }
+                }
+            }
+            .padding(.horizontal, thumbSize / 2 - 3)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            HStack {
+                Text("Starts \(startThreshold)°")
+                Spacer()
+                Text("Stops \(stopThreshold)°")
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+        .opacity(isDisabled ? 0.55 : 1)
+        .allowsHitTesting(!isDisabled)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Comfort band")
+        .accessibilityValue("\(Int(band)) degrees")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment:
+                band = min(scale.maximum, band + 1)
+                onCommit()
+            case .decrement:
+                band = max(0, band - 1)
+                onCommit()
+            @unknown default:
+                break
+            }
+        }
+    }
+
+    private var startThreshold: Int {
+        let target = Int(target.rounded())
+        let offset = Int(band)
+        return mode == .heat ? target - offset : target + offset
+    }
+
+    private var stopThreshold: Int {
+        let target = Int(target.rounded())
+        let offset = Int(band)
+        return mode == .heat ? target + offset : target - offset
+    }
+}
+
+private struct ThermostatDial: View {
+    @Binding var temperature: Double
+
+    let currentTemperature: Double?
+    let mode: TemperatureMode
+    let operatingMode: String
+    let onCommit: (Double) -> Void
+
+    private var scale: ThermostatDialScale {
+        ThermostatDialScale(minimum: 41, maximum: 89)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            let progress = scale.fraction(for: temperature)
+            let setpointDegrees = scale.degrees(for: temperature)
+
+            ZStack {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [.black, Color(white: 0.18), .black],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay(Circle().stroke(Color.white.opacity(0.3), lineWidth: 2))
+                    .shadow(color: .black.opacity(0.28), radius: 8, y: 5)
+
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [mode.color, mode.color.opacity(0.72)],
+                            center: .center,
+                            startRadius: 10,
+                            endRadius: side * 0.48
+                        )
+                    )
+                    .padding(side * 0.065)
+
+                ForEach(0...50, id: \.self) { index in
+                    let tickProgress = Double(index) / 50
+                    let tickDegrees = 135 + (270 * tickProgress)
+                    Capsule()
+                        .fill(Color.white.opacity(tickProgress <= progress ? 0.82 : 0.3))
+                        .frame(width: 2, height: index.isMultiple(of: 5) ? 11 : 6)
+                        .offset(y: -(side * 0.405))
+                        .rotationEffect(.degrees(tickDegrees + 90))
+                }
+
+                VStack(spacing: 2) {
+                    Text(mode.dialStatus(for: operatingMode))
+                        .font(.caption.weight(.semibold))
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.9))
+
+                    Text("\(Int(temperature.rounded()))°")
+                        .font(.system(size: 76, weight: .light, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                }
+
+                if let currentTemperature {
+                    VStack(spacing: 1) {
+                        Text("\(Int(currentTemperature.rounded()))°")
+                            .font(.title3.weight(.medium))
+                            .monospacedDigit()
+
+                        Text("CURRENT")
+                            .font(.system(size: 8, weight: .semibold))
+                            .tracking(0.8)
+                    }
+                    .foregroundStyle(.white.opacity(0.9))
+                    .position(x: side * 0.79, y: side * 0.5)
+                    .accessibilityLabel("Current temperature")
+                    .accessibilityValue("\(Int(currentTemperature.rounded())) degrees")
+                }
+
+                Capsule()
+                    .fill(Color.white)
+                    .frame(width: 6, height: 30)
+                    .shadow(color: .white.opacity(0.45), radius: 3)
+                    .offset(y: -(side * 0.405))
+                    .rotationEffect(.degrees(setpointDegrees + 90))
+                    .animation(.easeOut(duration: 0.12), value: temperature)
+            }
+            .frame(width: side, height: side)
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        temperature = scale.value(at: gesture.location, in: CGSize(width: side, height: side))
+                    }
+                    .onEnded { _ in
+                        let value = scale.committedValue(temperature)
+                        temperature = value
+                        onCommit(value)
+                    }
+            )
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(mode.title) temperature")
+        .accessibilityValue("\(Int(temperature.rounded())) degrees")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment:
+                let value = min(scale.maximum, temperature + 1)
+                temperature = value
+                onCommit(scale.committedValue(value))
+            case .decrement:
+                let value = max(scale.minimum, temperature - 1)
+                temperature = value
+                onCommit(scale.committedValue(value))
+            @unknown default:
+                break
+            }
+        }
+    }
+}
+
+extension TemperatureMode {
+    var title: String {
+        rawValue.capitalized
+    }
+
+    var icon: String {
+        self == .heat ? "flame.fill" : "snowflake"
+    }
+
+    var color: Color {
+        self == .heat ? .orange : .blue
+    }
+
+    func dialStatus(for operatingMode: String) -> String {
+        switch (self, operatingMode) {
+        case (.heat, "Heating"):
+            return "HEATING"
+        case (.cool, "Cooling"):
+            return "COOLING"
+        default:
+            return rawValue.uppercased()
+        }
+    }
+}
+
+private enum ControlSheet: String, Identifiable {
+    case manual
+    case hysteresis
+    case server
+
+    var id: String { rawValue }
+}
+
+struct ManualControlView: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var controller: ClimateController
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var heatSetpoint = 70.0
+    @State private var coolSetpoint = 76.0
+    @State private var holdMinutes = 60
+    @State private var fanMode = "auto"
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Heat Hold") {
+                    Stepper(
+                        "Setpoint: \(Int(heatSetpoint))°",
+                        value: $heatSetpoint,
+                        in: 40...90,
+                        step: 1
+                    )
+                    holdStepper
+                    Button("Start Heat") {
+                        Task {
+                            await controller.sendCommand(
+                                action: "heat",
+                                setpoint: heatSetpoint,
+                                holdMinutes: holdMinutes,
+                                baseURL: settings.controllerURL
+                            )
+                        }
+                    }
+                }
+
+                Section("Cool Hold") {
+                    Stepper(
+                        "Setpoint: \(Int(coolSetpoint))°",
+                        value: $coolSetpoint,
+                        in: 40...90,
+                        step: 1
+                    )
+                    holdStepper
+                    Button("Start Cool") {
+                        Task {
+                            await controller.sendCommand(
+                                action: "cool",
+                                setpoint: coolSetpoint,
+                                holdMinutes: holdMinutes,
+                                baseURL: settings.controllerURL
+                            )
+                        }
+                    }
+                }
+
+                Section("Fan & Hold") {
+                    Picker("Fan Mode", selection: $fanMode) {
+                        Text("Auto").tag("auto")
+                        Text("On").tag("on")
+                    }
+                    Button("Set Fan") {
+                        Task {
+                            await controller.sendCommand(
+                                action: "fan",
+                                fanMode: fanMode,
+                                baseURL: settings.controllerURL
+                            )
+                        }
+                    }
+                    Button("Cancel Hold", role: .destructive) {
+                        Task {
+                            await controller.sendCommand(
+                                action: "cancel",
+                                baseURL: settings.controllerURL
+                            )
+                        }
+                    }
+                }
+
+                if controller.isWorking {
+                    Section {
+                        HStack {
+                            ProgressView()
+                            Text("Sending command…")
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Manual Control")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .onAppear {
+                heatSetpoint = controller.snapshot?.status?.heatSetpoint ?? heatSetpoint
+                coolSetpoint = controller.snapshot?.status?.coolSetpoint ?? coolSetpoint
+                holdMinutes = controller.snapshot?.config?.holdMinutes ?? holdMinutes
+                fanMode = controller.snapshot?.status?.fanMode == 1 ? "on" : "auto"
+            }
+        }
+    }
+
+    private var holdStepper: some View {
+        Stepper(
+            "Hold: \(holdMinutes) minutes",
+            value: $holdMinutes,
+            in: 15...1440,
+            step: 15
+        )
+    }
+}
+
+struct HysteresisView: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var controller: ClimateController
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var controlMode = "hysteresis"
+    @State private var enableHeat = true
+    @State private var enableCool = false
+    @State private var heatOnBelow = 68.0
+    @State private var heatOffAt = 71.0
+    @State private var coolOnAbove = 76.0
+    @State private var coolOffAt = 74.0
+    @State private var pollInterval = 60
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Control Mode") {
+                    Picker("Control Mode", selection: $controlMode) {
+                        Text("Hysteresis").tag("hysteresis")
+                        Text("Manual").tag("manual")
+                        Text("Schedule").tag("schedule")
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section("Enabled Systems") {
+                    Toggle("Heat", isOn: $enableHeat)
+                    Toggle("Cool", isOn: $enableCool)
+                }
+
+                Section("Heat Thresholds") {
+                    Stepper("On at or below: \(format(heatOnBelow))°", value: $heatOnBelow, in: 40...89, step: 0.5)
+                    Stepper("Off at: \(format(heatOffAt))°", value: $heatOffAt, in: 41...90, step: 0.5)
+                }
+
+                Section("Cool Thresholds") {
+                    Stepper("On at or above: \(format(coolOnAbove))°", value: $coolOnAbove, in: 41...90, step: 0.5)
+                    Stepper("Off at: \(format(coolOffAt))°", value: $coolOffAt, in: 40...89, step: 0.5)
+                }
+
+                Section("Timing") {
+                    Stepper("Poll every \(pollInterval) seconds", value: $pollInterval, in: 5...3600, step: 5)
+                }
+            }
+            .navigationTitle("Control Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Save") {
+                        Task {
+                            let saved = await controller.updateConfiguration(
+                                [
+                                    "control_mode": controlMode,
+                                    "enable_heat": enableHeat,
+                                    "enable_cool": enableCool,
+                                    "heat_on_below": heatOnBelow,
+                                    "heat_off_at": heatOffAt,
+                                    "cool_on_above": coolOnAbove,
+                                    "cool_off_at": coolOffAt,
+                                    "poll_interval_seconds": pollInterval,
+                                ],
+                                baseURL: settings.controllerURL
+                            )
+                            if saved { dismiss() }
+                        }
+                    }
+                    .disabled(
+                        controller.isWorking
+                            || heatOnBelow > heatOffAt
+                            || coolOnAbove < coolOffAt
+                    )
+                }
+            }
+            .onAppear(perform: loadConfiguration)
+        }
+    }
+
+    private func loadConfiguration() {
+        guard let config = controller.snapshot?.config else { return }
+        controlMode = config.controlMode
+        enableHeat = config.enableHeat
+        enableCool = config.enableCool
+        heatOnBelow = config.heatOnBelow
+        heatOffAt = config.heatOffAt
+        coolOnAbove = config.coolOnAbove
+        coolOffAt = config.coolOffAt
+        pollInterval = config.pollIntervalSeconds
+    }
+
+    private func format(_ value: Double) -> String {
+        value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
     }
 }
 
@@ -135,9 +812,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
+                    Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Save") {

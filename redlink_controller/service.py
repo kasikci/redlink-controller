@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 import logging
 
 from .client import RedlinkClient
-from .config import AppConfig, ensure_config, load_config, validate_config
+from .config import AppConfig, ensure_config, load_config, update_config, validate_config
 from .exceptions import LoginError, RequestError
 from .hysteresis import ControllerState, HysteresisAction, apply_action, decide_action
 from .models import ThermostatStatus
@@ -27,6 +27,7 @@ class HysteresisService:
         self._last_login_at: Optional[float] = None
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
+        self._wake_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
     def start(self) -> None:
@@ -36,9 +37,11 @@ class HysteresisService:
             if self._config:
                 logger.info(
                     "Loaded config: control_mode=%s "
-                    "enable_heat=%s enable_cool=%s heat_on_below=%s heat_off_at=%s "
+                    "hysteresis_band=%s enable_heat=%s enable_cool=%s "
+                    "heat_on_below=%s heat_off_at=%s "
                     "cool_on_above=%s cool_off_at=%s hold_minutes=%s poll_interval_seconds=%s",
                     self._config.control_mode,
+                    self._config.hysteresis_band,
                     self._config.enable_heat,
                     self._config.enable_cool,
                     self._config.heat_on_below,
@@ -55,6 +58,7 @@ class HysteresisService:
 
     def stop(self) -> None:
         self._stop_event.set()
+        self._wake_event.set()
         if self._thread:
             self._thread.join(timeout=5)
 
@@ -93,6 +97,13 @@ class HysteresisService:
         with self._lock:
             return self._config
 
+    def update_configuration(self, updates: Dict[str, Any]) -> AppConfig:
+        updated = update_config(self._config_path, updates)
+        with self._lock:
+            self._config = updated
+        self._wake_event.set()
+        return updated
+
     def apply_manual_command(self, command: str, payload: Dict[str, Any]) -> None:
         config = self._load_config()
         if not config.is_configured():
@@ -102,6 +113,11 @@ class HysteresisService:
             raise RuntimeError("client not configured")
 
         self._login_if_needed(config)
+
+        if command not in ("heat", "cool", "fan", "cancel"):
+            raise ValueError("unknown command")
+
+        config = self.update_configuration({"control_mode": "manual"})
 
         logger.info("Manual command: %s payload=%s", command, _sanitize_payload(payload))
         if command == "heat":
@@ -132,8 +148,6 @@ class HysteresisService:
             self._client.cancel_hold()
             self._update_state(HysteresisAction(kind="cancel"))
             return
-
-        raise ValueError("unknown command")
 
     def _run(self) -> None:
         while not self._stop_event.is_set():
@@ -177,13 +191,20 @@ class HysteresisService:
                     self._set_error(None)
                     self._sleep(config.poll_interval_seconds)
                     continue
-                action = decide_action(status.temperature, config, self._state, status.heat_setpoint, status.cool_setpoint)
+                action = decide_action(
+                    status.temperature,
+                    config,
+                    self._state,
+                    status.heat_setpoint,
+                    status.cool_setpoint,
+                    status.status_heat,
+                    status.status_cool,
+                )
                 if action:
                     logger.info(
-                        "Action: %s setpoint=%s hold_minutes=%s",
+                        "Action: %s setpoint=%s hold=permanent",
                         action.kind,
                         action.setpoint,
-                        config.hold_minutes,
                     )
                     self._apply_action(config, action)
                 self._update_status(status)
@@ -195,7 +216,8 @@ class HysteresisService:
             self._sleep((self._config or AppConfig()).poll_interval_seconds)
 
     def _sleep(self, seconds: int) -> None:
-        self._stop_event.wait(timeout=max(1, seconds))
+        self._wake_event.wait(timeout=max(1, seconds))
+        self._wake_event.clear()
 
     def _load_config(self) -> AppConfig:
         config = load_config(self._config_path)
@@ -258,10 +280,10 @@ class HysteresisService:
             self._login_if_needed(config)
             if action.kind in ("heat", "heat-idle"):
                 setpoint = int(action.setpoint)
-                self._client.set_heat_setpoint(setpoint, hold_minutes=config.hold_minutes)
+                self._client.set_heat_permanent_hold(setpoint)
             elif action.kind in ("cool", "cool-idle"):
                 setpoint = int(action.setpoint)
-                self._client.set_cool_setpoint(setpoint, hold_minutes=config.hold_minutes)
+                self._client.set_cool_permanent_hold(setpoint)
             elif action.kind == "cancel":
                 self._client.cancel_hold()
             else:
@@ -271,10 +293,10 @@ class HysteresisService:
             self._last_login_at = time.time()
             if action.kind in ("heat", "heat-idle"):
                 setpoint = int(action.setpoint)
-                self._client.set_heat_setpoint(setpoint, hold_minutes=config.hold_minutes)
+                self._client.set_heat_permanent_hold(setpoint)
             elif action.kind in ("cool", "cool-idle"):
                 setpoint = int(action.setpoint)
-                self._client.set_cool_setpoint(setpoint, hold_minutes=config.hold_minutes)
+                self._client.set_cool_permanent_hold(setpoint)
             elif action.kind == "cancel":
                 self._client.cancel_hold()
         self._update_state(action)

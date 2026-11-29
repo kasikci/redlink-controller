@@ -1,7 +1,20 @@
 # Cheeses HVAC Control Deck (iOS app)
 
-This iPhone app is a lightweight wrapper around the existing web UI. It loads the controller
-UI from a server running on your Mac (or another machine on the same network).
+This native SwiftUI iPhone app connects to the Redlink server running on your Mac
+(or another machine on the same network). The home screen shows the current
+temperature, operating mode, control mode, and a simple temperature control.
+The main control is a circular thermostat dial: drag or tap around the ring and
+release to update the persistent hysteresis target. The main-screen slider sets
+a 0–3°F hysteresis band on either side of the target and defaults to 1°F. For
+example, Heat 70° with a 1°F band turns on at 69° and off at 71°. Use the Heat/Cool control
+above the dial to choose which system is enabled; changing the selection alone
+does not update the controller until the dial is adjusted.
+
+The top-right menu contains the less frequently used controls:
+
+- Manual heat/cool holds, fan mode, and cancel hold
+- Control mode (Hysteresis, Manual, or Schedule), hysteresis thresholds, enabled systems, and poll interval
+- Server settings and manual refresh
 
 ## Run the server on your Mac
 
@@ -27,7 +40,9 @@ You will use that IP in the iOS app, for example: `http://192.168.1.42:8000`.
 1. Open `ios_app/CheesesHVACControlDeckiOS.xcodeproj` in Xcode.
 2. Select an iPhone simulator (e.g. iPhone 15).
 3. Run the app (Cmd+R).
-4. Tap the gear icon and set the server URL to your Mac's LAN IP.
+4. Open the top-right menu, choose **Server Settings**, and set the server URL
+   to your Mac's LAN IP. The default `http://localhost:8000` works when the
+   server and iOS Simulator are running on the same Mac.
 
 Optional: set the server URL as an environment variable in the Xcode scheme:
 
@@ -36,8 +51,10 @@ Optional: set the server URL as an environment variable in the Xcode scheme:
 ## Launch on a physical iPhone
 
 1. Connect the iPhone to your Mac and trust the device.
-2. In Xcode, select your device and run the app.
-3. Set the server URL using the gear icon if needed.
+2. In **Signing & Capabilities**, select your Apple development team. The
+   repository intentionally does not store a personal team identifier.
+3. In Xcode, select your device and run the app.
+4. Set the server URL from **Menu > Server Settings** if needed.
 
 ## Tests
 

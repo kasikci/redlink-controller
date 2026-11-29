@@ -50,15 +50,40 @@ def test_load_config_infers_control_mode_from_hysteresis_enabled(tmp_path) -> No
 
     loaded = load_config(str(path))
     assert loaded.control_mode == "schedule"
+    assert loaded.hysteresis_band == 1
 
 
 def test_validate_config_rejects_invalid_control_mode() -> None:
     config = AppConfig(control_mode="invalid")
     errors = validate_config(config)
-    assert "control_mode must be 'hysteresis' or 'schedule'" in errors
+    assert "control_mode must be 'hysteresis', 'manual', or 'schedule'" in errors
+
+
+def test_validate_config_accepts_manual_control_mode() -> None:
+    config = AppConfig(control_mode="manual")
+    errors = validate_config(config)
+    assert errors == []
 
 
 def test_validate_config_flags_thresholds() -> None:
     config = AppConfig(heat_on_below=72.0, heat_off_at=70.0)
     errors = validate_config(config)
-    assert "heat_on_below must be less than heat_off_at" in errors
+    assert "heat_on_below must not exceed heat_off_at" in errors
+
+
+def test_zero_hysteresis_band_allows_equal_thresholds() -> None:
+    config = AppConfig(
+        hysteresis_band=0,
+        heat_on_below=70.0,
+        heat_off_at=70.0,
+        cool_on_above=70.0,
+        cool_off_at=70.0,
+    )
+
+    assert validate_config(config) == []
+
+
+def test_hysteresis_band_must_be_between_zero_and_three() -> None:
+    config = AppConfig(hysteresis_band=4)
+
+    assert "hysteresis_band must be between 0 and 3" in validate_config(config)

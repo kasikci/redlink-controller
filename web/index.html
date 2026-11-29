@@ -3,172 +3,234 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Redlink Controller</title>
-    <link rel="stylesheet" href="/styles.css?v=4" />
+    <title>Cheeses HVAC Control Deck</title>
+    <link rel="stylesheet" href="/styles.css?v=8" />
   </head>
   <body>
-    <div class="bg-orbit"></div>
-    <div class="bg-orbit orbit-2"></div>
-    <div class="container">
-      <header class="hero">
+    <div class="app-shell">
+      <header class="topbar">
         <div>
-          <h1>Cheeses HVAC Control Deck</h1>
+          <p class="eyebrow">Climate controller</p>
+          <h1>Cheeses HVAC</h1>
         </div>
+        <button
+          id="menu-button"
+          class="icon-button"
+          type="button"
+          aria-label="Controller menu"
+          aria-haspopup="dialog"
+        >
+          <span></span><span></span><span></span>
+        </button>
       </header>
 
-      <main class="grid">
-        <section class="card status-card">
-          <div class="card-header">
-            <h2>Live Status</h2>
-            <span id="status-pill" class="pill">Idle</span>
+      <main>
+        <section class="thermostat-card" aria-label="Thermostat">
+          <div class="card-status">
+            <span id="control-mode-label" class="mode-label">Hysteresis</span>
+            <span id="connection-badge" class="connection-badge">
+              <span class="connection-dot"></span>
+              <span id="service-status">Connecting</span>
+            </span>
           </div>
-          <div class="temp-row">
-            <div>
-              <p class="label">Indoor</p>
-              <p id="temperature" class="temp">--</p>
-              <p class="unit">°F</p>
-            </div>
-            <div class="meta">
-              <div>
-                <p class="label">Hold Until</p>
-                <p id="hold-until" class="value">--</p>
-              </div>
-              <div>
-                <p class="label">Heat/Cool Setpoints</p>
-                <p id="setpoints" class="value">--</p>
-              </div>
-            </div>
+
+          <div class="system-selector" role="group" aria-label="Temperature mode">
+            <button id="system-heat" class="system-button heat-choice" type="button">
+              <span aria-hidden="true">♨</span> Heat
+            </button>
+            <button id="system-cool" class="system-button cool-choice" type="button">
+              <span aria-hidden="true">❄</span> Cool
+            </button>
           </div>
-          <div class="divider"></div>
-          <div class="status-grid">
-            <div>
-              <p class="label">Mode</p>
-              <p id="mode" class="value">--</p>
+
+          <div
+            id="thermostat-dial"
+            class="thermostat-dial heat"
+            role="slider"
+            tabindex="0"
+            aria-label="Heat temperature"
+            aria-valuemin="41"
+            aria-valuemax="89"
+            aria-valuenow="70"
+          >
+            <div class="dial-metal"></div>
+            <div class="dial-face"></div>
+            <div id="dial-ticks" class="dial-ticks" aria-hidden="true"></div>
+            <div id="dial-marker" class="dial-marker" aria-hidden="true"></div>
+            <div class="dial-center">
+              <span id="dial-status" class="dial-status">HEAT</span>
+              <strong id="dial-target" class="dial-target">70°</strong>
             </div>
-            <div>
-              <p class="label">Service</p>
-              <p id="service-status" class="value">--</p>
-            </div>
-          </div>
-          <div class="divider"></div>
-          <div class="mode-row">
-            <p class="label">Control Mode</p>
-            <div class="mode-toggle" role="group" aria-label="Control mode">
-              <button id="mode-hysteresis" class="toggle-btn" type="button">
-                Hysteresis
-              </button>
-              <button id="mode-schedule" class="toggle-btn" type="button">
-                Schedule
-              </button>
+            <div id="dial-current-block" class="dial-current-block">
+              <strong id="temperature">--</strong>
+              <span>CURRENT</span>
             </div>
           </div>
-          <p id="schedule-note" class="hint" hidden>
-            Schedule mode follows the thermostat schedule and disables hysteresis settings.
-          </p>
+
+          <div id="band-section" class="band-section">
+            <div class="band-heading">
+              <span>Comfort band</span>
+              <output id="hysteresis-band-value" for="hysteresis-band">±1°F</output>
+            </div>
+            <input
+              id="hysteresis-band"
+              class="band-range"
+              type="range"
+              min="0"
+              max="3"
+              step="1"
+              value="1"
+              aria-label="Comfort band"
+            />
+            <div class="band-ticks" aria-hidden="true">
+              <span>0</span><span>1</span><span>2</span><span>3</span>
+            </div>
+            <div id="hysteresis-summary" class="threshold-summary"></div>
+          </div>
+
+          <div id="working-indicator" class="working-indicator" hidden>
+            <span class="spinner"></span> Applying…
+          </div>
           <div id="error-banner" class="error" hidden></div>
-        </section>
-
-        <section class="card" id="hysteresis-card">
-          <div class="card-header">
-            <h2>Hysteresis Settings</h2>
-            <span id="config-status" class="pill neutral">Config</span>
-          </div>
-          <form id="config-form" class="form">
-            <div class="field-row">
-              <label>
-                <span>Enable Heat</span>
-                <input id="enable-heat" type="checkbox" />
-              </label>
-              <label>
-                <span>Enable Cool</span>
-                <input id="enable-cool" type="checkbox" />
-              </label>
-            </div>
-
-            <div class="field-grid compact-fields">
-              <label>
-                <span>Heat On Below</span>
-                <input id="heat-on" type="number" step="0.5" />
-              </label>
-              <label>
-                <span>Heat Off At</span>
-                <input id="heat-off" type="number" step="0.5" />
-              </label>
-              <label>
-                <span>Cool On Above</span>
-                <input id="cool-on" type="number" step="0.5" />
-              </label>
-              <label>
-                <span>Cool Off At</span>
-                <input id="cool-off" type="number" step="0.5" />
-              </label>
-            </div>
-
-            <div class="field-grid compact-fields">
-              <label>
-                <span>Hold Minutes</span>
-                <input id="hold-minutes" type="number" />
-              </label>
-              <label>
-                <span>Poll Interval (sec)</span>
-                <input id="poll-interval" type="number" />
-              </label>
-            </div>
-
-            <button class="btn">Save Settings</button>
-          </form>
-
-        </section>
-
-        <section class="card" id="manual-card">
-          <div class="card-header">
-            <h2>Manual Control</h2>
-            <span class="pill accent">Override</span>
-          </div>
-          <div class="manual-grid manual-rows">
-            <div class="panel">
-              <h3>Heat Hold</h3>
-              <label>
-                <span>Setpoint</span>
-                <input id="manual-heat-setpoint" type="number" />
-              </label>
-              <label>
-                <span>Hold Minutes</span>
-                <input id="manual-heat-hold" type="number" />
-              </label>
-              <button id="manual-heat" class="btn">Start Heat</button>
-            </div>
-            <div class="panel">
-              <h3>Cool Hold</h3>
-              <label>
-                <span>Setpoint</span>
-                <input id="manual-cool-setpoint" type="number" />
-              </label>
-              <label>
-                <span>Hold Minutes</span>
-                <input id="manual-cool-hold" type="number" />
-              </label>
-              <button id="manual-cool" class="btn">Start Cool</button>
-            </div>
-            <div class="panel">
-              <h3>Fan & Hold</h3>
-              <label>
-                <span>Fan Mode</span>
-                <select id="manual-fan-mode">
-                  <option value="auto">Auto</option>
-                  <option value="on">On</option>
-                </select>
-              </label>
-              <div class="fan-actions">
-                <button id="manual-fan" class="btn ghost">Set Fan</button>
-                <button id="manual-cancel" class="btn danger">Cancel Hold</button>
-              </div>
-            </div>
-          </div>
         </section>
       </main>
     </div>
 
-    <script src="/app.js?v=4"></script>
+    <dialog id="controller-menu" class="sheet-dialog compact-dialog">
+      <div class="sheet">
+        <div class="sheet-header">
+          <h2>Controller Menu</h2>
+          <button class="close-button" type="button" data-close-dialog>Done</button>
+        </div>
+        <div class="menu-list">
+          <button type="button" data-open-dialog="manual-dialog">
+            <span>Manual Control</span><span aria-hidden="true">›</span>
+          </button>
+          <button type="button" data-open-dialog="settings-dialog">
+            <span>Control Settings</span><span aria-hidden="true">›</span>
+          </button>
+          <button id="refresh-button" type="button">
+            <span>Refresh</span><span aria-hidden="true">↻</span>
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="settings-dialog" class="sheet-dialog">
+      <form id="config-form" class="sheet settings-sheet">
+        <div class="sheet-header">
+          <button class="text-button" type="button" data-close-dialog>Cancel</button>
+          <h2>Control Settings</h2>
+          <button class="text-button primary-text" type="submit">Save</button>
+        </div>
+
+        <section class="settings-section">
+          <h3>Control Mode</h3>
+          <div class="segmented-control" role="group" aria-label="Control mode">
+            <button id="mode-hysteresis" type="button">Hysteresis</button>
+            <button id="mode-manual" type="button">Manual</button>
+            <button id="mode-schedule" type="button">Schedule</button>
+          </div>
+          <p id="schedule-note" class="hint"></p>
+        </section>
+
+        <section class="settings-section">
+          <h3>Enabled Systems</h3>
+          <label class="toggle-row">
+            <span>Heat</span>
+            <input id="config-enable-heat" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>Cool</span>
+            <input id="config-enable-cool" type="checkbox" />
+          </label>
+        </section>
+
+        <section class="settings-section settings-grid">
+          <h3>Heat Thresholds</h3>
+          <label>
+            <span>On at or below</span>
+            <input id="heat-on-below" type="number" min="40" max="89" step="0.5" />
+          </label>
+          <label>
+            <span>Off at</span>
+            <input id="heat-off-at" type="number" min="41" max="90" step="0.5" />
+          </label>
+        </section>
+
+        <section class="settings-section settings-grid">
+          <h3>Cool Thresholds</h3>
+          <label>
+            <span>On at or above</span>
+            <input id="cool-on-above" type="number" min="41" max="90" step="0.5" />
+          </label>
+          <label>
+            <span>Off at</span>
+            <input id="cool-off-at" type="number" min="40" max="89" step="0.5" />
+          </label>
+        </section>
+
+        <section class="settings-section">
+          <h3>Timing</h3>
+          <label>
+            <span>Poll interval (seconds)</span>
+            <input id="poll-interval" type="number" min="5" max="3600" step="5" />
+          </label>
+        </section>
+      </form>
+    </dialog>
+
+    <dialog id="manual-dialog" class="sheet-dialog">
+      <div class="sheet manual-sheet">
+        <div class="sheet-header">
+          <h2>Manual Control</h2>
+          <button class="close-button" type="button" data-close-dialog>Done</button>
+        </div>
+
+        <section class="settings-section settings-grid">
+          <h3>Heat Hold</h3>
+          <label>
+            <span>Setpoint</span>
+            <input id="manual-heat-setpoint" type="number" min="40" max="90" />
+          </label>
+          <label>
+            <span>Hold minutes</span>
+            <input id="manual-heat-hold" type="number" min="15" max="1440" step="15" />
+          </label>
+          <button id="manual-heat" class="action-button" type="button">Start Heat</button>
+        </section>
+
+        <section class="settings-section settings-grid">
+          <h3>Cool Hold</h3>
+          <label>
+            <span>Setpoint</span>
+            <input id="manual-cool-setpoint" type="number" min="40" max="90" />
+          </label>
+          <label>
+            <span>Hold minutes</span>
+            <input id="manual-cool-hold" type="number" min="15" max="1440" step="15" />
+          </label>
+          <button id="manual-cool" class="action-button" type="button">Start Cool</button>
+        </section>
+
+        <section class="settings-section">
+          <h3>Fan &amp; Hold</h3>
+          <label>
+            <span>Fan mode</span>
+            <select id="manual-fan-mode">
+              <option value="auto">Auto</option>
+              <option value="on">On</option>
+            </select>
+          </label>
+          <button id="manual-fan" class="action-button secondary" type="button">Set Fan</button>
+          <button id="manual-cancel" class="action-button danger" type="button">Cancel Hold</button>
+        </section>
+      </div>
+    </dialog>
+
+    <script src="/hysteresis-target.js?v=7"></script>
+    <script src="/control-mode.js?v=6"></script>
+    <script src="/thermostat-dial.js?v=1"></script>
+    <script src="/app.js?v=8"></script>
   </body>
 </html>

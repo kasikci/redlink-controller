@@ -15,3 +15,5 @@ config.example copy.json
 .swiftpm/
 mac_app/build/
 mac_app/Assets/AppIcon.png
+xcuserdata/
+*.xcuserstate

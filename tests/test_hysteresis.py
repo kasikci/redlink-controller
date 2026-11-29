@@ -45,6 +45,40 @@ def test_heat_idle_noop_when_already_at_idle_setpoint() -> None:
     assert action is None
 
 
+def test_heat_idle_reapplies_matching_setpoint_as_permanent_hold() -> None:
+    config = AppConfig(heat_on_below=68.0, heat_off_at=71.0, enable_cool=False)
+    state = ControllerState(mode=None)
+
+    action = decide_action(
+        73.0,
+        config,
+        state,
+        heat_setpoint=68.0,
+        status_heat=1,
+        status_cool=1,
+    )
+
+    assert action is not None
+    assert action.kind == "heat-idle"
+    assert action.setpoint == 68.0
+
+
+def test_heat_idle_keeps_matching_permanent_hold() -> None:
+    config = AppConfig(heat_on_below=68.0, heat_off_at=71.0, enable_cool=False)
+    state = ControllerState(mode=None)
+
+    action = decide_action(
+        73.0,
+        config,
+        state,
+        heat_setpoint=68.0,
+        status_heat=2,
+        status_cool=2,
+    )
+
+    assert action is None
+
+
 def test_cool_starts_when_above_threshold() -> None:
     config = AppConfig(heat_on_below=68.0, heat_off_at=71.0, cool_on_above=76.0, cool_off_at=74.0)
     state = ControllerState(mode=None)
@@ -93,6 +127,19 @@ def test_schedule_mode_disables_hysteresis_actions() -> None:
         control_mode="schedule",
         hysteresis_enabled=True,
         override_schedule=True,
+        heat_on_below=68.0,
+        heat_off_at=71.0,
+        cool_on_above=76.0,
+        cool_off_at=74.0,
+    )
+    state = ControllerState(mode=None)
+    action = decide_action(60.0, config, state, heat_setpoint=65.0)
+    assert action is None
+
+
+def test_manual_mode_disables_hysteresis_actions() -> None:
+    config = AppConfig(
+        control_mode="manual",
         heat_on_below=68.0,
         heat_off_at=71.0,
         cool_on_above=76.0,

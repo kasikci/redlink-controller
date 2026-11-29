@@ -12,6 +12,7 @@ class AppConfig:
     device_id: int = 0
     control_mode: str = "hysteresis"
     hysteresis_enabled: bool = True
+    hysteresis_band: int = 1
     enable_heat: bool = True
     enable_cool: bool = True
     override_schedule: bool = False
@@ -75,6 +76,7 @@ def config_from_dict(data: Dict[str, Any]) -> AppConfig:
         device_id=_coerce_int(data.get("device_id"), default=0),
         control_mode=control_mode,
         hysteresis_enabled=hysteresis_enabled,
+        hysteresis_band=_coerce_int(data.get("hysteresis_band"), default=1),
         enable_heat=_coerce_bool(data.get("enable_heat"), default=True),
         enable_cool=_coerce_bool(data.get("enable_cool"), default=True),
         override_schedule=_coerce_bool(data.get("override_schedule"), default=False),
@@ -95,12 +97,14 @@ def config_from_dict(data: Dict[str, Any]) -> AppConfig:
 
 def validate_config(config: AppConfig) -> list[str]:
     errors = []
-    if config.control_mode not in ("hysteresis", "schedule"):
-        errors.append("control_mode must be 'hysteresis' or 'schedule'")
-    if config.heat_on_below >= config.heat_off_at:
-        errors.append("heat_on_below must be less than heat_off_at")
-    if config.cool_on_above <= config.cool_off_at:
-        errors.append("cool_on_above must be greater than cool_off_at")
+    if config.control_mode not in ("hysteresis", "manual", "schedule"):
+        errors.append("control_mode must be 'hysteresis', 'manual', or 'schedule'")
+    if not 0 <= config.hysteresis_band <= 3:
+        errors.append("hysteresis_band must be between 0 and 3")
+    if config.heat_on_below > config.heat_off_at:
+        errors.append("heat_on_below must not exceed heat_off_at")
+    if config.cool_on_above < config.cool_off_at:
+        errors.append("cool_on_above must not be below cool_off_at")
     if config.hold_minutes <= 0:
         errors.append("hold_minutes must be positive")
     if config.poll_interval_seconds <= 0:
