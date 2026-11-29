@@ -60,6 +60,10 @@ struct ThermostatDialMotion: Equatable {
         return change
     }
 
+    func trackedDelta(from previous: Double, to current: Double) -> Double {
+        min(max(delta(from: previous, to: current), -30), 30)
+    }
+
     func value(
         startingAt start: Double,
         accumulatedDegrees: Double,
@@ -86,7 +90,8 @@ struct ThermostatDialMotion: Equatable {
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
         let deltaX = location.x - center.x
         let deltaY = location.y - center.y
-        guard hypot(deltaX, deltaY) >= 1 else { return nil }
+        let minimumRadius = min(size.width, size.height) * 0.1
+        guard hypot(deltaX, deltaY) >= minimumRadius else { return nil }
 
         var degrees = Double(atan2(deltaY, deltaX) * 180 / .pi)
         if degrees < 0 {
@@ -669,9 +674,12 @@ private struct ThermostatDial: View {
     }
 
     private func updateDrag(at location: CGPoint, in size: CGSize) {
-        guard let currentDegrees = motion.angle(at: location, in: size) else { return }
+        guard let currentDegrees = motion.angle(at: location, in: size) else {
+            lastDragDegrees = nil
+            return
+        }
 
-        guard let start = dragStartTemperature, let previousDegrees = lastDragDegrees else {
+        guard let start = dragStartTemperature else {
             dragStartTemperature = temperature
             lastDragDegrees = currentDegrees
             accumulatedDragDegrees = 0
@@ -680,8 +688,13 @@ private struct ThermostatDial: View {
             return
         }
 
+        guard let previousDegrees = lastDragDegrees else {
+            lastDragDegrees = currentDegrees
+            return
+        }
+
         let proposedDegrees = accumulatedDragDegrees
-            + motion.delta(from: previousDegrees, to: currentDegrees)
+            + motion.trackedDelta(from: previousDegrees, to: currentDegrees)
         accumulatedDragDegrees = motion.clampedAccumulatedDegrees(
             startingAt: start,
             accumulatedDegrees: proposedDegrees,

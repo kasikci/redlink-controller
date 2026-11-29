@@ -139,6 +139,13 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(motion.delta(from: 5, to: 355), -10)
     }
 
+    func testDialMotionLimitsLargeLowerHalfStepInsteadOfFlipping() {
+        let motion = ThermostatDialMotion(degreesPerDegree: 10)
+
+        XCTAssertEqual(motion.trackedDelta(from: 170, to: 10), -30)
+        XCTAssertEqual(motion.trackedDelta(from: 90, to: 80), -10)
+    }
+
     func testDialMotionTracksFingerAngleInLowerInnerDial() throws {
         let motion = ThermostatDialMotion(degreesPerDegree: 10)
         let angle = try XCTUnwrap(
@@ -149,6 +156,17 @@ final class AppSettingsTests: XCTestCase {
         )
 
         XCTAssertEqual(angle, 90, accuracy: 0.001)
+    }
+
+    func testDialMotionReanchorsAtCenter() {
+        let motion = ThermostatDialMotion(degreesPerDegree: 10)
+
+        XCTAssertNil(
+            motion.angle(
+                at: CGPoint(x: 150, y: 170),
+                in: CGSize(width: 300, height: 300)
+            )
+        )
     }
 
     func testDialMotionClampsAtTemperatureLimits() {
