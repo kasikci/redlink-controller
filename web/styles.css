@@ -411,6 +411,37 @@ h1 {
   display: none;
 }
 
+.settings-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 15px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 160ms ease, transform 160ms ease;
+}
+
+.settings-button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.settings-button:active {
+  transform: scale(0.99);
+}
+
+.settings-button span:last-child {
+  color: var(--muted);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1;
+}
+
 .spinner {
   width: 14px;
   height: 14px;
@@ -665,6 +696,52 @@ h1 {
 .action-button.danger {
   color: white;
   background: var(--danger);
+}
+
+@media (min-width: 900px) {
+  .app-shell {
+    width: min(100%, 1040px);
+  }
+
+  .thermostat-card {
+    display: grid;
+    grid-template-columns: minmax(420px, 1.2fr) minmax(300px, 0.8fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    align-items: start;
+    min-height: 520px;
+    column-gap: 42px;
+  }
+
+  .card-status {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .system-selector {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .thermostat-dial {
+    grid-column: 1;
+    grid-row: 1 / 5;
+    align-self: center;
+    justify-self: center;
+    width: min(100%, 430px);
+  }
+
+  .working-indicator,
+  .error {
+    grid-column: 2;
+    grid-row: 3;
+    align-self: start;
+  }
+
+  .settings-button {
+    grid-column: 2;
+    grid-row: 4;
+    align-self: end;
+  }
 }
 
 @media (max-width: 520px) {

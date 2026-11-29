@@ -13,10 +13,12 @@ later rewrites both thresholds while preserving their midpoint. Use the Heat/Coo
 above the dial to choose which system is enabled; changing the selection alone
 does not update the controller until the dial is adjusted.
 
-The top-right menu contains the less frequently used controls:
+The **Settings** button at the bottom of the home screen opens Control Settings,
+including the control mode, hysteresis thresholds, enabled systems, and poll interval.
+
+The top-right menu contains the remaining less frequently used controls:
 
 - Manual heat/cool holds, fan mode, and cancel hold
-- Control mode (Hysteresis, Manual, or Schedule), hysteresis thresholds, enabled systems, and poll interval
 - Server settings and manual refresh
 
 ## Run the server on your Mac

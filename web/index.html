@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Cheeses HVAC Control Deck</title>
-    <link rel="stylesheet" href="/styles.css?v=8" />
+    <link rel="stylesheet" href="/styles.css?v=9" />
   </head>
   <body>
     <div class="app-shell">
@@ -71,6 +71,15 @@
             <span class="spinner"></span> Applying…
           </div>
           <div id="error-banner" class="error" hidden></div>
+
+          <button
+            id="settings-button"
+            class="settings-button"
+            type="button"
+            data-open-dialog="settings-dialog"
+          >
+            <span>Settings</span><span aria-hidden="true">›</span>
+          </button>
         </section>
       </main>
     </div>
@@ -84,9 +93,6 @@
         <div class="menu-list">
           <button type="button" data-open-dialog="manual-dialog">
             <span>Manual Control</span><span aria-hidden="true">›</span>
-          </button>
-          <button type="button" data-open-dialog="settings-dialog">
-            <span>Control Settings</span><span aria-hidden="true">›</span>
           </button>
           <button id="refresh-button" type="button">
             <span>Refresh</span><span aria-hidden="true">↻</span>

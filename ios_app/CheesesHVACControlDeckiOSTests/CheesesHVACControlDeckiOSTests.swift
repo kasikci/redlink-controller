@@ -2,6 +2,10 @@ import XCTest
 @testable import CheesesHVACControlDeckiOS
 
 final class AppSettingsTests: XCTestCase {
+    func testHomeSettingsUsesExistingControlSettingsSheet() {
+        XCTAssertEqual(ControlSheet.settings, .hysteresis)
+    }
+
     func testSnapshotDecodesDashboardValues() throws {
         let data = Data(
             """

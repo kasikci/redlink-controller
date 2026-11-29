@@ -1,0 +1,37 @@
+from html.parser import HTMLParser
+from pathlib import Path
+
+
+class _ButtonCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.ancestors: list[dict[str, str | None]] = []
+        self.buttons: list[tuple[dict[str, str | None], list[dict[str, str | None]]]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "button":
+            self.buttons.append((attributes, self.ancestors.copy()))
+        if tag not in {"input", "link", "meta"}:
+            self.ancestors.append(attributes)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in {"input", "link", "meta"}:
+            self.ancestors.pop()
+
+
+def test_settings_button_opens_settings_from_thermostat_card() -> None:
+    parser = _ButtonCollector()
+    parser.feed(Path("web/index.html").read_text())
+
+    settings_buttons = [
+        (attributes, ancestors)
+        for attributes, ancestors in parser.buttons
+        if attributes.get("data-open-dialog") == "settings-dialog"
+    ]
+
+    assert len(settings_buttons) == 1
+    attributes, ancestors = settings_buttons[0]
+    assert attributes.get("id") == "settings-button"
+    assert any("thermostat-card" in (ancestor.get("class") or "").split() for ancestor in ancestors)
+    assert not any(ancestor.get("id") == "controller-menu" for ancestor in ancestors)

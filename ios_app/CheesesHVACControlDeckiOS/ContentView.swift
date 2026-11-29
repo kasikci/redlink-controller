@@ -235,15 +235,17 @@ struct ContentView: View {
     @State private var activeSheet: ControlSheet?
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                thermostatCard
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 18) {
+                    thermostatCard(minHeight: max(0, proxy.size.height - 32))
 
-                if let error = controller.errorMessage, !error.isEmpty {
-                    errorCard(error)
+                    if let error = controller.errorMessage, !error.isEmpty {
+                        errorCard(error)
+                    }
                 }
+                .padding()
             }
-            .padding()
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .toolbar {
@@ -275,7 +277,7 @@ struct ContentView: View {
         }
     }
 
-    private var thermostatCard: some View {
+    private func thermostatCard(minHeight: CGFloat) -> some View {
         VStack(spacing: 20) {
             HStack {
                 Label(controller.controlMode, systemImage: "slider.horizontal.3")
@@ -286,6 +288,8 @@ struct ContentView: View {
             }
 
             modeSelector
+
+            Spacer(minLength: 0)
 
             ThermostatDial(
                 temperature: $controller.desiredTemperature,
@@ -299,19 +303,44 @@ struct ContentView: View {
                     }
                 }
             )
-            .frame(maxWidth: 310)
+            .frame(maxWidth: 330)
             .allowsHitTesting(!controller.isWorking && controller.currentTemperature != nil)
+
+            Spacer(minLength: 0)
 
             if controller.isWorking {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityLabel("Applying hysteresis target")
             }
+
+            settingsButton
         }
-        .frame(maxWidth: .infinity)
         .padding(22)
+        .frame(maxWidth: .infinity, minHeight: minHeight)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+
+    private var settingsButton: some View {
+        Button {
+            activeSheet = .settings
+        } label: {
+            HStack(spacing: 12) {
+                Label("Settings", systemImage: "gearshape")
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.body.weight(.semibold))
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Color(uiColor: .tertiarySystemFill))
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home-settings-button")
     }
 
     private var modeSelector: some View {
@@ -347,12 +376,6 @@ struct ContentView: View {
                 activeSheet = .manual
             } label: {
                 Label("Manual Control", systemImage: "hand.tap")
-            }
-
-            Button {
-                activeSheet = .hysteresis
-            } label: {
-                Label("Control Settings", systemImage: "waveform.path.ecg")
             }
 
             Divider()
@@ -873,10 +896,12 @@ extension TemperatureMode {
     }
 }
 
-private enum ControlSheet: String, Identifiable {
+enum ControlSheet: String, Identifiable {
     case manual
     case hysteresis
     case server
+
+    static let settings = ControlSheet.hysteresis
 
     var id: String { rawValue }
 }
