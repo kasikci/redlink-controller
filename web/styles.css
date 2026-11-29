@@ -360,11 +360,6 @@ h1 {
   letter-spacing: 0.1em;
 }
 
-.band-section {
-  width: 100%;
-  padding: 0 8px 2px;
-}
-
 .band-heading {
   display: flex;
   justify-content: space-between;
@@ -603,6 +598,13 @@ h1 {
   background: #121317;
 }
 
+.settings-section .band-range {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
 .toggle-row {
   grid-template-columns: 1fr auto !important;
   align-items: center;
@@ -618,6 +620,10 @@ h1 {
 .segmented-control {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   padding: 3px;
+}
+
+.segmented-control.two-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .segmented-control button {

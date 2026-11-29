@@ -8,6 +8,8 @@ const systemHeatButton = document.getElementById("system-heat");
 const systemCoolButton = document.getElementById("system-cool");
 const thermostatDial = document.getElementById("thermostat-dial");
 const bandInput = document.getElementById("hysteresis-band");
+const bandModeHeatButton = document.getElementById("band-mode-heat");
+const bandModeCoolButton = document.getElementById("band-mode-cool");
 const workingIndicator = document.getElementById("working-indicator");
 
 let currentControlMode = "hysteresis";
@@ -15,6 +17,8 @@ let pendingControlMode = "hysteresis";
 let currentConfig = {};
 let latestSnapshot = null;
 let selectedSystem = "heat";
+let settingsBandMode = "heat";
+let pendingLegacyBand = 1;
 let desiredTarget = 70;
 let isDraggingDial = false;
 let isWorking = false;
@@ -97,7 +101,6 @@ function fillConfig(config) {
   pendingControlMode = currentControlMode;
   applyControlModeUi(pendingControlMode);
 
-  bandInput.value = config.hysteresis_band ?? 1;
   selectedSystem = config.enable_cool && !config.enable_heat ? "cool" : "heat";
   desiredTarget = CenteredHysteresis.targetFromConfig(currentConfig, selectedSystem);
   applySystemUi(selectedSystem, false);
@@ -109,9 +112,13 @@ function fillConfig(config) {
   document.getElementById("cool-on-above").value = config.cool_on_above ?? "";
   document.getElementById("cool-off-at").value = config.cool_off_at ?? "";
   document.getElementById("poll-interval").value = config.poll_interval_seconds ?? "";
+  pendingLegacyBand = Math.min(
+    3,
+    Math.max(0, Math.round(Number(config.hysteresis_band ?? 1)))
+  );
+  settingsBandMode = selectedSystem;
+  applyBandModeUi(settingsBandMode);
   document.getElementById("control-mode-label").textContent = titleForControlMode(currentControlMode);
-  document.getElementById("band-section").hidden = currentControlMode !== "hysteresis";
-  updateHysteresisSummary();
   renderDial(latestSnapshot?.controller?.mode || null);
 }
 
@@ -137,7 +144,6 @@ function applySystemUi(mode, updateTarget = true) {
     desiredTarget = CenteredHysteresis.targetFromConfig(currentConfig, selectedSystem);
   }
   renderDial(latestSnapshot?.controller?.mode || null);
-  updateHysteresisSummary();
 }
 
 function applyControlModeUi(mode) {
@@ -149,6 +155,20 @@ function applyControlModeUi(mode) {
   modeScheduleButton.classList.toggle("active", view.scheduleActive);
   modeScheduleButton.setAttribute("aria-pressed", String(view.scheduleActive));
   document.getElementById("schedule-note").textContent = view.note;
+  document.getElementById("band-section").hidden = !view.hysteresisActive;
+}
+
+function applyBandModeUi(mode) {
+  settingsBandMode = mode === "cool" ? "cool" : "heat";
+  bandModeHeatButton.classList.toggle("active", settingsBandMode === "heat");
+  bandModeHeatButton.setAttribute("aria-pressed", String(settingsBandMode === "heat"));
+  bandModeCoolButton.classList.toggle("active", settingsBandMode === "cool");
+  bandModeCoolButton.setAttribute("aria-pressed", String(settingsBandMode === "cool"));
+  bandInput.style.setProperty(
+    "--mode-color",
+    settingsBandMode === "cool" ? "var(--cool)" : "var(--heat)"
+  );
+  syncBandFromThresholds();
 }
 
 function initializeDialTicks() {
@@ -184,23 +204,64 @@ function renderDial(operatingMode) {
     tick.classList.toggle("active", Number(tick.dataset.progress) <= progress);
   });
 
-  const modeColor = selectedSystem === "cool" ? "var(--cool)" : "var(--heat)";
-  bandInput.style.setProperty("--mode-color", modeColor);
 }
 
-function updateHysteresisSummary() {
-  const band = Math.round(Number(bandInput.value));
-  const target = Math.round(desiredTarget);
-  document.getElementById("hysteresis-band-value").textContent = `±${band}°F`;
-  const start = selectedSystem === "cool" ? target + band : target - band;
-  const stop = selectedSystem === "cool" ? target - band : target + band;
+function settingsDraft() {
+  return {
+    ...currentConfig,
+    heat_on_below: numberValue("heat-on-below"),
+    heat_off_at: numberValue("heat-off-at"),
+    cool_on_above: numberValue("cool-on-above"),
+    cool_off_at: numberValue("cool-off-at"),
+  };
+}
+
+function formatTemperature(value) {
+  if (!Number.isFinite(value)) return "--";
+  if (Number.isInteger(value)) return String(value);
+  return String(Number(value.toFixed(2)));
+}
+
+function syncBandFromThresholds() {
+  const draft = settingsDraft();
+  const band = CenteredHysteresis.bandFromConfig(draft, settingsBandMode);
+  const preset = CenteredHysteresis.presetBandFromConfig(draft, settingsBandMode);
+  bandInput.value = String(Math.min(3, Math.max(0, band)));
+  bandInput.dataset.actualBand = String(band);
+  document.getElementById("hysteresis-band-value").textContent = preset == null
+    ? `Custom · ±${formatTemperature(band)}°F`
+    : `±${formatTemperature(band)}°F`;
+
+  const start = Number(
+    settingsBandMode === "cool" ? draft.cool_on_above : draft.heat_on_below
+  );
+  const stop = Number(
+    settingsBandMode === "cool" ? draft.cool_off_at : draft.heat_off_at
+  );
   const summary = document.getElementById("hysteresis-summary");
   summary.replaceChildren();
   const startLabel = document.createElement("span");
-  startLabel.textContent = `Starts ${start}°`;
+  startLabel.textContent = `Starts ${formatTemperature(start)}°`;
   const stopLabel = document.createElement("span");
-  stopLabel.textContent = `Stops ${stop}°`;
+  stopLabel.textContent = `Stops ${formatTemperature(stop)}°`;
   summary.append(startLabel, stopLabel);
+}
+
+function applyBandPresetToSettings() {
+  const update = CenteredHysteresis.thresholdsForBand(
+    settingsDraft(),
+    settingsBandMode,
+    Number(bandInput.value)
+  );
+  pendingLegacyBand = update.hysteresis_band;
+  if (settingsBandMode === "cool") {
+    document.getElementById("cool-on-above").value = update.cool_on_above;
+    document.getElementById("cool-off-at").value = update.cool_off_at;
+  } else {
+    document.getElementById("heat-on-below").value = update.heat_on_below;
+    document.getElementById("heat-off-at").value = update.heat_off_at;
+  }
+  syncBandFromThresholds();
 }
 
 function setWorking(working) {
@@ -216,7 +277,7 @@ async function applyHysteresisTarget() {
   updateError("");
   try {
     const update = CenteredHysteresis.centeredHysteresisUpdate(
-      { ...currentConfig, hysteresis_band: Number(bandInput.value) },
+      currentConfig,
       selectedSystem,
       desiredTarget
     );
@@ -240,7 +301,6 @@ function updateDialFromPointer(event) {
     rect.height
   );
   renderDial(latestSnapshot?.controller?.mode || null);
-  updateHysteresisSummary();
 }
 
 async function refreshStatus() {
@@ -294,6 +354,7 @@ function collectSettings() {
     control_mode: pendingControlMode,
     enable_heat: document.getElementById("config-enable-heat").checked,
     enable_cool: document.getElementById("config-enable-cool").checked,
+    hysteresis_band: pendingLegacyBand,
     heat_on_below: heatOnBelow,
     heat_off_at: heatOffAt,
     cool_on_above: coolOnAbove,
@@ -362,8 +423,15 @@ function bindEvents() {
   systemHeatButton.addEventListener("click", () => applySystemUi("heat"));
   systemCoolButton.addEventListener("click", () => applySystemUi("cool"));
 
-  bandInput.addEventListener("input", updateHysteresisSummary);
-  bandInput.addEventListener("change", applyHysteresisTarget);
+  bandModeHeatButton.addEventListener("click", () => applyBandModeUi("heat"));
+  bandModeCoolButton.addEventListener("click", () => applyBandModeUi("cool"));
+  bandInput.addEventListener("input", applyBandPresetToSettings);
+  ["heat-on-below", "heat-off-at", "cool-on-above", "cool-off-at"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", () => {
+      const mode = id.startsWith("cool") ? "cool" : "heat";
+      if (settingsBandMode === mode) syncBandFromThresholds();
+    });
+  });
 
   thermostatDial.addEventListener("pointerdown", (event) => {
     if (isWorking) return;
@@ -395,7 +463,6 @@ function bindEvents() {
       Math.max(ThermostatDial.minimum, desiredTarget + delta)
     );
     renderDial(latestSnapshot?.controller?.mode || null);
-    updateHysteresisSummary();
     await applyHysteresisTarget();
   });
 

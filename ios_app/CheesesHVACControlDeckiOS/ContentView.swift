@@ -127,7 +127,7 @@ struct HysteresisBandScale: Equatable {
     let maximum = 3.0
 
     func fraction(for value: Double) -> Double {
-        min(max(value.rounded(), 0), maximum) / maximum
+        min(max(value, 0), maximum) / maximum
     }
 
     func value(atX x: Double, width: Double) -> Double {
@@ -141,7 +141,7 @@ struct HysteresisBandScale: Equatable {
         band: Double,
         mode: TemperatureMode
     ) -> HysteresisThresholds {
-        let center = target.rounded()
+        let center = target
         let offset = min(max(band.rounded(), 0), maximum)
         switch mode {
         case .heat:
@@ -149,6 +149,20 @@ struct HysteresisBandScale: Equatable {
         case .cool:
             return HysteresisThresholds(on: center + offset, off: center - offset)
         }
+    }
+
+    func band(on: Double, off: Double, mode: TemperatureMode) -> Double {
+        switch mode {
+        case .heat:
+            return max(0, (off - on) / 2)
+        case .cool:
+            return max(0, (on - off) / 2)
+        }
+    }
+
+    func isPreset(_ band: Double) -> Bool {
+        let rounded = band.rounded()
+        return (0...maximum).contains(rounded) && abs(band - rounded) < 0.0001
     }
 }
 
@@ -439,7 +453,7 @@ private struct HysteresisBandRail: View {
                 Text("Comfort band")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                Text("±\(Int(band))°F")
+                Text(bandLabel)
                     .font(.subheadline.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.secondary)
             }
@@ -462,7 +476,7 @@ private struct HysteresisBandRail: View {
 
                     ForEach(0...3, id: \.self) { value in
                         Capsule()
-                            .fill(Color.white.opacity(value <= Int(band) ? 0.9 : 0.35))
+                            .fill(Color.white.opacity(Double(value) <= band ? 0.9 : 0.35))
                             .frame(width: 3, height: 15)
                             .position(
                                 x: (thumbSize / 2) + (trackWidth * Double(value) / 3),
@@ -474,7 +488,7 @@ private struct HysteresisBandRail: View {
                         .fill(Color(uiColor: .secondarySystemGroupedBackground))
                         .frame(width: thumbSize, height: thumbSize)
                         .overlay {
-                            Text("\(Int(band))°")
+                            Text("\(format(band))°")
                                 .font(.subheadline.monospacedDigit().weight(.bold))
                                 .foregroundStyle(mode.color)
                         }
@@ -508,9 +522,9 @@ private struct HysteresisBandRail: View {
             .foregroundStyle(.secondary)
 
             HStack {
-                Text("Starts \(startThreshold)°")
+                Text("Starts \(format(startThreshold))°")
                 Spacer()
-                Text("Stops \(stopThreshold)°")
+                Text("Stops \(format(stopThreshold))°")
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
@@ -519,14 +533,14 @@ private struct HysteresisBandRail: View {
         .allowsHitTesting(!isDisabled)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Comfort band")
-        .accessibilityValue("\(Int(band)) degrees")
+        .accessibilityValue(bandLabel)
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment:
-                band = min(scale.maximum, band + 1)
+                band = min(scale.maximum, floor(band) + 1)
                 onCommit()
             case .decrement:
-                band = max(0, band - 1)
+                band = max(0, ceil(band) - 1)
                 onCommit()
             @unknown default:
                 break
@@ -534,16 +548,27 @@ private struct HysteresisBandRail: View {
         }
     }
 
-    private var startThreshold: Int {
-        let target = Int(target.rounded())
-        let offset = Int(band)
-        return mode == .heat ? target - offset : target + offset
+    private var bandLabel: String {
+        let value = "±\(format(band))°F"
+        return scale.isPreset(band) ? value : "Custom · \(value)"
     }
 
-    private var stopThreshold: Int {
-        let target = Int(target.rounded())
-        let offset = Int(band)
-        return mode == .heat ? target + offset : target - offset
+    private var startThreshold: Double {
+        mode == .heat ? target - band : target + band
+    }
+
+    private var stopThreshold: Double {
+        mode == .heat ? target + band : target - band
+    }
+
+    private func format(_ value: Double) -> String {
+        if value.rounded() == value {
+            return String(Int(value))
+        }
+        if (value * 2).rounded() == value * 2 {
+            return String(format: "%.1f", value)
+        }
+        return String(format: "%.2f", value)
     }
 }
 
@@ -981,6 +1006,8 @@ struct HysteresisView: View {
     @State private var coolOnAbove = 76.0
     @State private var coolOffAt = 74.0
     @State private var hysteresisBand = 1.0
+    @State private var legacyHysteresisBand = 1.0
+    @State private var bandMode: TemperatureMode = .heat
     @State private var pollInterval = 60
 
     var body: some View {
@@ -1002,10 +1029,19 @@ struct HysteresisView: View {
 
                 if controlMode == "hysteresis" {
                     Section("Hysteresis") {
+                        Picker("Comfort band system", selection: $bandMode) {
+                            Text("Heat").tag(TemperatureMode.heat)
+                            Text("Cool").tag(TemperatureMode.cool)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: bandMode) { newMode in
+                            syncBandFromThresholds(for: newMode)
+                        }
+
                         HysteresisBandRail(
                             band: $hysteresisBand,
                             target: hysteresisTarget,
-                            mode: hysteresisMode,
+                            mode: bandMode,
                             isDisabled: controller.isWorking,
                             onCommit: applyHysteresisBand
                         )
@@ -1014,13 +1050,13 @@ struct HysteresisView: View {
                 }
 
                 Section("Heat Thresholds") {
-                    Stepper("On at or below: \(format(heatOnBelow))°", value: $heatOnBelow, in: 40...89, step: 0.5)
-                    Stepper("Off at: \(format(heatOffAt))°", value: $heatOffAt, in: 41...90, step: 0.5)
+                    Stepper("On at or below: \(format(heatOnBelow))°", value: heatOnBelowBinding, in: 40...89, step: 0.5)
+                    Stepper("Off at: \(format(heatOffAt))°", value: heatOffAtBinding, in: 41...90, step: 0.5)
                 }
 
                 Section("Cool Thresholds") {
-                    Stepper("On at or above: \(format(coolOnAbove))°", value: $coolOnAbove, in: 41...90, step: 0.5)
-                    Stepper("Off at: \(format(coolOffAt))°", value: $coolOffAt, in: 40...89, step: 0.5)
+                    Stepper("On at or above: \(format(coolOnAbove))°", value: coolOnAboveBinding, in: 41...90, step: 0.5)
+                    Stepper("Off at: \(format(coolOffAt))°", value: coolOffAtBinding, in: 40...89, step: 0.5)
                 }
 
                 Section("Timing") {
@@ -1041,7 +1077,7 @@ struct HysteresisView: View {
                                     "control_mode": controlMode,
                                     "enable_heat": enableHeat,
                                     "enable_cool": enableCool,
-                                    "hysteresis_band": hysteresisBand,
+                                    "hysteresis_band": legacyHysteresisBand,
                                     "heat_on_below": heatOnBelow,
                                     "heat_off_at": heatOffAt,
                                     "cool_on_above": coolOnAbove,
@@ -1073,19 +1109,14 @@ struct HysteresisView: View {
         heatOffAt = config.heatOffAt
         coolOnAbove = config.coolOnAbove
         coolOffAt = config.coolOffAt
-        hysteresisBand = config.hysteresisBand
+        legacyHysteresisBand = config.hysteresisBand
+        bandMode = config.enableCool && !config.enableHeat ? .cool : .heat
+        syncBandFromThresholds(for: bandMode)
         pollInterval = config.pollIntervalSeconds
     }
 
-    private var hysteresisMode: TemperatureMode {
-        if enableHeat != enableCool {
-            return enableHeat ? .heat : .cool
-        }
-        return controller.selectedMode
-    }
-
     private var hysteresisTarget: Double {
-        switch hysteresisMode {
+        switch bandMode {
         case .heat:
             return (heatOnBelow + heatOffAt) / 2
         case .cool:
@@ -1097,9 +1128,10 @@ struct HysteresisView: View {
         let thresholds = HysteresisBandScale().thresholds(
             target: hysteresisTarget,
             band: hysteresisBand,
-            mode: hysteresisMode
+            mode: bandMode
         )
-        switch hysteresisMode {
+        legacyHysteresisBand = hysteresisBand.rounded()
+        switch bandMode {
         case .heat:
             heatOnBelow = thresholds.on
             heatOffAt = thresholds.off
@@ -1109,8 +1141,65 @@ struct HysteresisView: View {
         }
     }
 
+    private func syncBandFromThresholds(for mode: TemperatureMode) {
+        guard bandMode == mode else { return }
+        let scale = HysteresisBandScale()
+        switch mode {
+        case .heat:
+            hysteresisBand = scale.band(on: heatOnBelow, off: heatOffAt, mode: .heat)
+        case .cool:
+            hysteresisBand = scale.band(on: coolOnAbove, off: coolOffAt, mode: .cool)
+        }
+    }
+
+    private var heatOnBelowBinding: Binding<Double> {
+        Binding(
+            get: { heatOnBelow },
+            set: {
+                heatOnBelow = $0
+                syncBandFromThresholds(for: .heat)
+            }
+        )
+    }
+
+    private var heatOffAtBinding: Binding<Double> {
+        Binding(
+            get: { heatOffAt },
+            set: {
+                heatOffAt = $0
+                syncBandFromThresholds(for: .heat)
+            }
+        )
+    }
+
+    private var coolOnAboveBinding: Binding<Double> {
+        Binding(
+            get: { coolOnAbove },
+            set: {
+                coolOnAbove = $0
+                syncBandFromThresholds(for: .cool)
+            }
+        )
+    }
+
+    private var coolOffAtBinding: Binding<Double> {
+        Binding(
+            get: { coolOffAt },
+            set: {
+                coolOffAt = $0
+                syncBandFromThresholds(for: .cool)
+            }
+        )
+    }
+
     private func format(_ value: Double) -> String {
-        value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
+        if value.rounded() == value {
+            return String(Int(value))
+        }
+        if (value * 2).rounded() == value * 2 {
+            return String(format: "%.1f", value)
+        }
+        return String(format: "%.2f", value)
     }
 }
 

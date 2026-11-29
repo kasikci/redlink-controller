@@ -252,15 +252,39 @@ final class AppSettingsTests: XCTestCase {
             scale.thresholds(target: 70, band: 2, mode: .cool),
             HysteresisThresholds(on: 72, off: 68)
         )
+        XCTAssertEqual(
+            scale.thresholds(target: 70.5, band: 2, mode: .heat),
+            HysteresisThresholds(on: 68.5, off: 72.5)
+        )
     }
 
-    func testHeatDialUpdateCentersBandAndEnablesOnlyHeat() {
+    func testHysteresisBandDisplaysManualThresholdsAsCustom() {
+        let scale = HysteresisBandScale()
+        let band = scale.band(on: 69, off: 72, mode: .heat)
+
+        XCTAssertEqual(band, 1.5)
+        XCTAssertEqual(scale.fraction(for: band), 0.5)
+        XCTAssertFalse(scale.isPreset(band))
+        XCTAssertTrue(scale.isPreset(2))
+    }
+
+    func testManualThresholdsDeriveCustomAndPresetBands() {
+        let custom = makeControllerConfiguration(heatOnBelow: 69, heatOffAt: 72)
+        let preset = makeControllerConfiguration(heatOnBelow: 69, heatOffAt: 71)
+
+        XCTAssertEqual(custom.band(for: .heat), 1.5)
+        XCTAssertNil(custom.presetBand(for: .heat))
+        XCTAssertEqual(preset.band(for: .heat), 1)
+        XCTAssertEqual(preset.presetBand(for: .heat), 1)
+    }
+
+    func testHeatDialUpdatePreservesExistingThresholdWidth() {
         let config = makeControllerConfiguration()
 
         let update = config.dialUpdate(for: .heat, target: 70)
 
-        XCTAssertEqual(update.heatOnBelow, 69)
-        XCTAssertEqual(update.heatOffAt, 71)
+        XCTAssertEqual(update.heatOnBelow, 69.5)
+        XCTAssertEqual(update.heatOffAt, 70.5)
         XCTAssertTrue(update.enableHeat)
         XCTAssertFalse(update.enableCool)
     }
@@ -276,10 +300,10 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertTrue(update.enableCool)
     }
 
-    func testDialUpdateUsesConfiguredHysteresisBand() {
+    func testExplicitBandOverridesHeatThresholds() {
         let config = makeControllerConfiguration(hysteresisBand: 3)
 
-        let update = config.dialUpdate(for: .heat, target: 70)
+        let update = config.dialUpdate(for: .heat, target: 70, band: 3)
 
         XCTAssertEqual(update.hysteresisBand, 3)
         XCTAssertEqual(update.heatOnBelow, 67)
@@ -289,7 +313,7 @@ final class AppSettingsTests: XCTestCase {
     func testDialUpdateAllowsZeroHysteresisBand() {
         let config = makeControllerConfiguration(hysteresisBand: 0)
 
-        let update = config.dialUpdate(for: .cool, target: 70)
+        let update = config.dialUpdate(for: .cool, target: 70, band: 0)
 
         XCTAssertEqual(update.hysteresisBand, 0)
         XCTAssertEqual(update.coolOnAbove, 70)
@@ -378,15 +402,17 @@ final class AppSettingsTests: XCTestCase {
     }
 
     private func makeControllerConfiguration(
-        hysteresisBand: Double = 1
+        hysteresisBand: Double = 1,
+        heatOnBelow: Double = 71,
+        heatOffAt: Double = 72
     ) -> ControllerConfiguration {
         ControllerConfiguration(
             controlMode: "hysteresis",
             hysteresisBand: hysteresisBand,
             enableHeat: true,
             enableCool: false,
-            heatOnBelow: 71,
-            heatOffAt: 72,
+            heatOnBelow: heatOnBelow,
+            heatOffAt: heatOffAt,
             coolOnAbove: 76,
             coolOffAt: 74,
             holdMinutes: 60,

@@ -96,7 +96,10 @@ The web UI reads/writes `config.json` and runs a background loop that enforces h
 - Heat turns on at `heat_on_below` and resets to `heat_on_below` at `heat_off_at`.
 - Cool turns on at `cool_on_above` and resets to `cool_on_above` at `cool_off_at`.
 - The loop polls at `poll_interval_seconds` and refreshes login sessions at `login_refresh_seconds`.
-- `hysteresis_band` selects a 0–3°F offset on either side of the target and defaults to 1°F.
+- Heat and cool thresholds are authoritative. The comfort-band control is a 0–3°F
+  editing preset that rewrites the selected threshold pair around its current midpoint.
+  Manual threshold changes are preserved and appear as a custom band when they do not
+  match a preset. The legacy `hysteresis_band` value records the last selected preset.
 - Set `control_mode` to `hysteresis`, `manual`, or `schedule` to choose which system is in control. Hysteresis is the default.
 - In `hysteresis` mode, temperature changes use a permanent hold so the thermostat schedule cannot take back control.
 - In `manual` mode, the background loop leaves the thermostat alone. Sending any command from Manual Control automatically switches to this mode; heat and cool commands use their configured timed hold.

@@ -81,37 +81,58 @@ extension ControllerConfiguration {
         }
     }
 
+    func band(for mode: TemperatureMode) -> Double {
+        switch mode {
+        case .heat:
+            return max(0, (heatOffAt - heatOnBelow) / 2)
+        case .cool:
+            return max(0, (coolOnAbove - coolOffAt) / 2)
+        }
+    }
+
+    func presetBand(for mode: TemperatureMode) -> Double? {
+        let band = band(for: mode)
+        let rounded = band.rounded()
+        guard (0...3).contains(rounded), abs(band - rounded) < 0.0001 else {
+            return nil
+        }
+        return rounded
+    }
+
     func dialUpdate(
         for mode: TemperatureMode,
         target: Double,
         band: Double? = nil
     ) -> HysteresisDialUpdate {
-        let selectedBand = min(max((band ?? hysteresisBand).rounded(), 0), 3)
-        let centeredTarget = min(
-            max(target.rounded(), 40 + selectedBand),
-            90 - selectedBand
-        )
+        let selectedBand = band.map { min(max($0.rounded(), 0), 3) }
+        let appliedBand = selectedBand ?? self.band(for: mode)
+        let minimumTarget = 40 + appliedBand
+        let maximumTarget = 90 - appliedBand
+        let centeredTarget = minimumTarget <= maximumTarget
+            ? min(max(target.rounded(), minimumTarget), maximumTarget)
+            : 65
+        let legacyBand = selectedBand ?? hysteresisBand
 
         switch mode {
         case .heat:
             return HysteresisDialUpdate(
-                hysteresisBand: selectedBand,
+                hysteresisBand: legacyBand,
                 enableHeat: true,
                 enableCool: false,
-                heatOnBelow: centeredTarget - selectedBand,
-                heatOffAt: centeredTarget + selectedBand,
+                heatOnBelow: centeredTarget - appliedBand,
+                heatOffAt: centeredTarget + appliedBand,
                 coolOnAbove: coolOnAbove,
                 coolOffAt: coolOffAt
             )
         case .cool:
             return HysteresisDialUpdate(
-                hysteresisBand: selectedBand,
+                hysteresisBand: legacyBand,
                 enableHeat: false,
                 enableCool: true,
                 heatOnBelow: heatOnBelow,
                 heatOffAt: heatOffAt,
-                coolOnAbove: centeredTarget + selectedBand,
-                coolOffAt: centeredTarget - selectedBand
+                coolOnAbove: centeredTarget + appliedBand,
+                coolOffAt: centeredTarget - appliedBand
             )
         }
     }
@@ -166,7 +187,6 @@ final class ClimateController: ObservableObject {
     @Published private(set) var snapshot: ControllerSnapshot?
     @Published private(set) var isWorking = false
     @Published var desiredTemperature = 70.0
-    @Published var hysteresisBand = 1.0
     @Published private(set) var selectedMode: TemperatureMode = .heat
 
     private var refreshTask: Task<Void, Never>?
@@ -231,7 +251,6 @@ final class ClimateController: ObservableObject {
                 url: baseURL.appendingPathComponent("api/status")
             )
             snapshot = latest
-            hysteresisBand = latest.config?.hysteresisBand ?? 1
             if !hasInitializedTemperature {
                 selectedMode = TemperatureMode(rawValue: latest.preferredTemperatureAction) ?? .heat
                 desiredTemperature = latest.config?.dialTarget(for: selectedMode)
@@ -275,22 +294,7 @@ final class ClimateController: ObservableObject {
         }
         let update = config.dialUpdate(
             for: selectedMode,
-            target: desiredTemperature,
-            band: hysteresisBand
-        )
-        return await updateConfiguration(update.payload, baseURL: baseURL)
-    }
-
-    @discardableResult
-    func setHysteresisBand(baseURL: URL) async -> Bool {
-        guard let config = snapshot?.config else {
-            connectionStatus = .failed("The controller configuration is unavailable.")
-            return false
-        }
-        let update = config.dialUpdate(
-            for: selectedMode,
-            target: desiredTemperature,
-            band: hysteresisBand
+            target: desiredTemperature
         )
         return await updateConfiguration(update.payload, baseURL: baseURL)
     }

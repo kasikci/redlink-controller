@@ -67,27 +67,6 @@
             </div>
           </div>
 
-          <div id="band-section" class="band-section">
-            <div class="band-heading">
-              <span>Comfort band</span>
-              <output id="hysteresis-band-value" for="hysteresis-band">±1°F</output>
-            </div>
-            <input
-              id="hysteresis-band"
-              class="band-range"
-              type="range"
-              min="0"
-              max="3"
-              step="1"
-              value="1"
-              aria-label="Comfort band"
-            />
-            <div class="band-ticks" aria-hidden="true">
-              <span>0</span><span>1</span><span>2</span><span>3</span>
-            </div>
-            <div id="hysteresis-summary" class="threshold-summary"></div>
-          </div>
-
           <div id="working-indicator" class="working-indicator" hidden>
             <span class="spinner"></span> Applying…
           </div>
@@ -144,6 +123,33 @@
             <span>Cool</span>
             <input id="config-enable-cool" type="checkbox" />
           </label>
+        </section>
+
+        <section id="band-section" class="settings-section">
+          <h3>Comfort Band</h3>
+          <div class="segmented-control two-options" role="group" aria-label="Comfort band system">
+            <button id="band-mode-heat" type="button">Heat</button>
+            <button id="band-mode-cool" type="button">Cool</button>
+          </div>
+          <div class="band-heading">
+            <span>Threshold offset</span>
+            <output id="hysteresis-band-value" for="hysteresis-band">±1°F</output>
+          </div>
+          <input
+            id="hysteresis-band"
+            class="band-range"
+            type="range"
+            min="0"
+            max="3"
+            step="1"
+            value="1"
+            aria-label="Comfort band"
+          />
+          <div class="band-ticks" aria-hidden="true">
+            <span>0</span><span>1</span><span>2</span><span>3</span>
+          </div>
+          <div id="hysteresis-summary" class="threshold-summary"></div>
+          <p class="hint">Manual thresholds show as Custom. Choosing a preset updates both thresholds.</p>
         </section>
 
         <section class="settings-section settings-grid">
@@ -228,9 +234,9 @@
       </div>
     </dialog>
 
-    <script src="/hysteresis-target.js?v=7"></script>
+    <script src="/hysteresis-target.js?v=8"></script>
     <script src="/control-mode.js?v=6"></script>
     <script src="/thermostat-dial.js?v=1"></script>
-    <script src="/app.js?v=8"></script>
+    <script src="/app.js?v=9"></script>
   </body>
 </html>
