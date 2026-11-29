@@ -3,8 +3,10 @@
 This native SwiftUI iPhone app connects to the Redlink server running on your Mac
 (or another machine on the same network). The home screen shows the current
 temperature, operating mode, control mode, and a simple temperature control.
-The main control is a circular thermostat dial: drag or tap around the ring and
-release to update the persistent hysteresis target. The main-screen slider sets
+The main control is a circular thermostat dial: rotate your finger around the
+ring and release to update the persistent hysteresis target. The dial uses a
+slower relative motion and gives an audible click and selection haptic at each
+whole-degree detent. The main-screen slider sets
 a 0–3°F hysteresis band on either side of the target and defaults to 1°F. For
 example, Heat 70° with a 1°F band turns on at 69° and off at 71°. Use the Heat/Cool control
 above the dial to choose which system is enabled; changing the selection alone

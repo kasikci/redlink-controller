@@ -1,5 +1,7 @@
+import AVFoundation
 import Foundation
 import SwiftUI
+import UIKit
 
 struct ThermostatDialScale: Equatable {
     let minimum: Double
@@ -45,6 +47,44 @@ struct ThermostatDialScale: Equatable {
     }
 }
 
+struct ThermostatDialMotion: Equatable {
+    let degreesPerDegree: Double
+
+    func delta(from previous: Double, to current: Double) -> Double {
+        var change = current - previous
+        if change > 180 {
+            change -= 360
+        } else if change < -180 {
+            change += 360
+        }
+        return change
+    }
+
+    func value(
+        startingAt start: Double,
+        accumulatedDegrees: Double,
+        minimum: Double,
+        maximum: Double
+    ) -> Double {
+        let value = start + (accumulatedDegrees / degreesPerDegree)
+        return min(max(value, minimum), maximum)
+    }
+
+    func angle(at location: CGPoint, in size: CGSize) -> Double? {
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let deltaX = location.x - center.x
+        let deltaY = location.y - center.y
+        let minimumRadius = min(size.width, size.height) * 0.2
+        guard hypot(deltaX, deltaY) >= minimumRadius else { return nil }
+
+        var degrees = Double(atan2(deltaY, deltaX) * 180 / .pi)
+        if degrees < 0 {
+            degrees += 360
+        }
+        return degrees
+    }
+}
+
 struct HysteresisBandScale: Equatable {
     let maximum = 3.0
 
@@ -56,6 +96,68 @@ struct HysteresisBandScale: Equatable {
         guard width > 0 else { return 0 }
         let fraction = min(max(x / width, 0), 1)
         return (fraction * maximum).rounded()
+    }
+}
+
+private final class DialFeedback: ObservableObject {
+    private let haptic = UISelectionFeedbackGenerator()
+    private var audioPlayer: AVAudioPlayer?
+
+    init() {
+        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
+        audioPlayer = try? AVAudioPlayer(data: Self.makeClickData())
+        audioPlayer?.volume = 0.28
+        audioPlayer?.prepareToPlay()
+    }
+
+    func prepare() {
+        haptic.prepare()
+    }
+
+    func tick() {
+        haptic.selectionChanged()
+        haptic.prepare()
+        audioPlayer?.currentTime = 0
+        audioPlayer?.play()
+    }
+
+    private static func makeClickData() -> Data {
+        let sampleRate: UInt32 = 44_100
+        let frameCount = Int(Double(sampleRate) * 0.012)
+        var samples = Data(capacity: frameCount * MemoryLayout<Int16>.size)
+
+        for frame in 0..<frameCount {
+            let time = Double(frame) / Double(sampleRate)
+            let envelope = exp(-time * 230)
+            let tone = sin(2 * .pi * 1_900 * time)
+                + (0.35 * sin(2 * .pi * 3_100 * time))
+            let amplitude = max(-1, min(1, tone * envelope * 0.5))
+            append(Int16(amplitude * Double(Int16.max)), to: &samples)
+        }
+
+        let dataSize = UInt32(samples.count)
+        var wave = Data()
+        wave.append(contentsOf: "RIFF".utf8)
+        append(UInt32(36) + dataSize, to: &wave)
+        wave.append(contentsOf: "WAVEfmt ".utf8)
+        append(UInt32(16), to: &wave)
+        append(UInt16(1), to: &wave)
+        append(UInt16(1), to: &wave)
+        append(sampleRate, to: &wave)
+        append(sampleRate * 2, to: &wave)
+        append(UInt16(2), to: &wave)
+        append(UInt16(16), to: &wave)
+        wave.append(contentsOf: "data".utf8)
+        append(dataSize, to: &wave)
+        wave.append(samples)
+        return wave
+    }
+
+    private static func append<Value: FixedWidthInteger>(_ value: Value, to data: inout Data) {
+        var littleEndian = value.littleEndian
+        withUnsafeBytes(of: &littleEndian) { bytes in
+            data.append(contentsOf: bytes)
+        }
     }
 }
 
@@ -415,6 +517,12 @@ private struct HysteresisBandRail: View {
 private struct ThermostatDial: View {
     @Binding var temperature: Double
 
+    @StateObject private var feedback = DialFeedback()
+    @State private var dragStartTemperature: Double?
+    @State private var lastDragDegrees: Double?
+    @State private var accumulatedDragDegrees = 0.0
+    @State private var lastFeedbackTemperature: Int?
+
     let currentTemperature: Double?
     let mode: TemperatureMode
     let operatingMode: String
@@ -423,6 +531,8 @@ private struct ThermostatDial: View {
     private var scale: ThermostatDialScale {
         ThermostatDialScale(minimum: 41, maximum: 89)
     }
+
+    private let motion = ThermostatDialMotion(degreesPerDegree: 10)
 
     var body: some View {
         GeometryReader { proxy in
@@ -497,19 +607,29 @@ private struct ThermostatDial: View {
                     .shadow(color: .white.opacity(0.45), radius: 3)
                     .offset(y: -(side * 0.405))
                     .rotationEffect(.degrees(setpointDegrees + 90))
-                    .animation(.easeOut(duration: 0.12), value: temperature)
+                    .animation(
+                        dragStartTemperature == nil ? .easeOut(duration: 0.12) : nil,
+                        value: temperature
+                    )
             }
             .frame(width: side, height: side)
             .contentShape(Circle())
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { gesture in
-                        temperature = scale.value(at: gesture.location, in: CGSize(width: side, height: side))
+                        updateDrag(
+                            at: gesture.location,
+                            in: CGSize(width: side, height: side)
+                        )
                     }
                     .onEnded { _ in
+                        let start = dragStartTemperature
                         let value = scale.committedValue(temperature)
+                        resetDrag()
                         temperature = value
-                        onCommit(value)
+                        if start.map(scale.committedValue) != value {
+                            onCommit(value)
+                        }
                     }
             )
         }
@@ -522,15 +642,52 @@ private struct ThermostatDial: View {
             case .increment:
                 let value = min(scale.maximum, temperature + 1)
                 temperature = value
+                feedback.tick()
                 onCommit(scale.committedValue(value))
             case .decrement:
                 let value = max(scale.minimum, temperature - 1)
                 temperature = value
+                feedback.tick()
                 onCommit(scale.committedValue(value))
             @unknown default:
                 break
             }
         }
+    }
+
+    private func updateDrag(at location: CGPoint, in size: CGSize) {
+        guard let currentDegrees = motion.angle(at: location, in: size) else { return }
+
+        guard let start = dragStartTemperature, let previousDegrees = lastDragDegrees else {
+            dragStartTemperature = temperature
+            lastDragDegrees = currentDegrees
+            accumulatedDragDegrees = 0
+            lastFeedbackTemperature = Int(temperature.rounded())
+            feedback.prepare()
+            return
+        }
+
+        accumulatedDragDegrees += motion.delta(from: previousDegrees, to: currentDegrees)
+        lastDragDegrees = currentDegrees
+        let value = motion.value(
+            startingAt: start,
+            accumulatedDegrees: accumulatedDragDegrees,
+            minimum: scale.minimum,
+            maximum: scale.maximum
+        )
+        let detent = Int(value.rounded())
+        if detent != lastFeedbackTemperature {
+            lastFeedbackTemperature = detent
+            feedback.tick()
+        }
+        temperature = value
+    }
+
+    private func resetDrag() {
+        dragStartTemperature = nil
+        lastDragDegrees = nil
+        accumulatedDragDegrees = 0
+        lastFeedbackTemperature = nil
     }
 }
 

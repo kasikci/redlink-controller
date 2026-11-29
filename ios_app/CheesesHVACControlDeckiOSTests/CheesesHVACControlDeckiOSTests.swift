@@ -109,6 +109,50 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(scale.committedValue(100), 90)
     }
 
+    func testDialMotionUsesSlowRelativeRotation() {
+        let motion = ThermostatDialMotion(degreesPerDegree: 10)
+
+        XCTAssertEqual(
+            motion.value(
+                startingAt: 70,
+                accumulatedDegrees: 20,
+                minimum: 41,
+                maximum: 89
+            ),
+            72
+        )
+        XCTAssertEqual(
+            motion.value(
+                startingAt: 70,
+                accumulatedDegrees: -10,
+                minimum: 41,
+                maximum: 89
+            ),
+            69
+        )
+    }
+
+    func testDialMotionUsesShortestDeltaAcrossZeroDegrees() {
+        let motion = ThermostatDialMotion(degreesPerDegree: 10)
+
+        XCTAssertEqual(motion.delta(from: 355, to: 5), 10)
+        XCTAssertEqual(motion.delta(from: 5, to: 355), -10)
+    }
+
+    func testDialMotionClampsAtTemperatureLimits() {
+        let motion = ThermostatDialMotion(degreesPerDegree: 10)
+
+        XCTAssertEqual(
+            motion.value(
+                startingAt: 88,
+                accumulatedDegrees: 30,
+                minimum: 41,
+                maximum: 89
+            ),
+            89
+        )
+    }
+
     func testHysteresisBandRailSnapsToFourStops() {
         let scale = HysteresisBandScale()
 
