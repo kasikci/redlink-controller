@@ -48,6 +48,8 @@ struct ThermostatDialScale: Equatable {
 }
 
 struct ThermostatDialMotion: Equatable {
+    static let thermostat = ThermostatDialMotion(degreesPerDegree: 6)
+
     let degreesPerDegree: Double
 
     func delta(from previous: Double, to current: Double) -> Double {
@@ -548,7 +550,7 @@ private struct ThermostatDial: View {
         ThermostatDialScale(minimum: 41, maximum: 89)
     }
 
-    private let motion = ThermostatDialMotion(degreesPerDegree: 10)
+    private let motion = ThermostatDialMotion.thermostat
 
     var body: some View {
         GeometryReader { proxy in

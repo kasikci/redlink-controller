@@ -109,13 +109,15 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(scale.committedValue(100), 90)
     }
 
-    func testDialMotionUsesSlowRelativeRotation() {
-        let motion = ThermostatDialMotion(degreesPerDegree: 10)
+    func testDialMotionUsesResponsiveRelativeRotation() {
+        let motion = ThermostatDialMotion.thermostat
+
+        XCTAssertEqual(motion.degreesPerDegree, 6)
 
         XCTAssertEqual(
             motion.value(
                 startingAt: 70,
-                accumulatedDegrees: 20,
+                accumulatedDegrees: 12,
                 minimum: 41,
                 maximum: 89
             ),
@@ -124,7 +126,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(
             motion.value(
                 startingAt: 70,
-                accumulatedDegrees: -10,
+                accumulatedDegrees: -6,
                 minimum: 41,
                 maximum: 89
             ),
