@@ -141,10 +141,11 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(motion.delta(from: 5, to: 355), -10)
     }
 
-    func testDialMotionLimitsLargeLowerHalfStepInsteadOfFlipping() {
+    func testDialMotionRejectsFlipButPreservesFastRotation() {
         let motion = ThermostatDialMotion(degreesPerDegree: 10)
 
-        XCTAssertEqual(motion.trackedDelta(from: 170, to: 10), -30)
+        XCTAssertEqual(motion.trackedDelta(from: 170, to: 10), 0)
+        XCTAssertEqual(motion.trackedDelta(from: 90, to: 10), -80)
         XCTAssertEqual(motion.trackedDelta(from: 90, to: 80), -10)
     }
 

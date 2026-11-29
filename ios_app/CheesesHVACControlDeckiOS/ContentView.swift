@@ -63,7 +63,8 @@ struct ThermostatDialMotion: Equatable {
     }
 
     func trackedDelta(from previous: Double, to current: Double) -> Double {
-        min(max(delta(from: previous, to: current), -30), 30)
+        let change = delta(from: previous, to: current)
+        return abs(change) > 90 ? 0 : change
     }
 
     func value(
@@ -552,6 +553,10 @@ private struct ThermostatDial: View {
 
     private let motion = ThermostatDialMotion.thermostat
 
+    private var dialAnimation: Animation {
+        .interactiveSpring(response: 0.24, dampingFraction: 0.88, blendDuration: 0.16)
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let side = min(proxy.size.width, proxy.size.height)
@@ -590,6 +595,7 @@ private struct ThermostatDial: View {
                         .offset(y: -(side * 0.405))
                         .rotationEffect(.degrees(tickDegrees + 90))
                 }
+                .animation(dialAnimation, value: progress)
 
                 VStack(spacing: 2) {
                     Text(mode.dialStatus(for: operatingMode))
@@ -625,12 +631,7 @@ private struct ThermostatDial: View {
                     .shadow(color: .white.opacity(0.45), radius: 3)
                     .offset(y: -(side * 0.405))
                     .rotationEffect(.degrees(setpointDegrees + 90))
-                    .animation(
-                        dragStartTemperature == nil
-                            ? .easeOut(duration: 0.12)
-                            : .linear(duration: 0.05),
-                        value: temperature
-                    )
+                    .animation(dialAnimation, value: temperature)
             }
             .frame(width: side, height: side)
             .contentShape(Circle())
