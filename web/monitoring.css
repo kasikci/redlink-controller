@@ -272,9 +272,20 @@ h2 {
 .legend-outdoor { color: var(--outdoor); }
 .legend-heat { color: var(--heat); }
 .legend-cool { color: var(--cool); }
-.chart-legend .legend-cycle {
+.chart-legend .legend-runtime {
   height: 10px;
-  background: linear-gradient(90deg, rgba(255, 138, 42, 0.65), rgba(53, 160, 255, 0.65));
+  border-top: 3px solid;
+  border-radius: 3px;
+}
+
+.legend-runtime-heat {
+  border-color: var(--heat);
+  background: rgba(255, 138, 42, 0.24) !important;
+}
+
+.legend-runtime-cool {
+  border-color: var(--cool);
+  background: rgba(53, 160, 255, 0.24) !important;
 }
 
 .chart-zoom-controls {
@@ -342,8 +353,10 @@ h2 {
 .chart-outdoor { stroke: var(--outdoor); }
 .chart-heat { stroke: var(--heat); stroke-dasharray: 7 7; opacity: 0.9; }
 .chart-cool { stroke: var(--cool); stroke-dasharray: 7 7; opacity: 0.9; }
-.chart-cycle-heat { fill: rgba(255, 138, 42, 0.12); }
-.chart-cycle-cool { fill: rgba(53, 160, 255, 0.12); }
+.chart-cycle-heat { fill: rgba(255, 138, 42, 0.18); }
+.chart-cycle-cool { fill: rgba(53, 160, 255, 0.18); }
+.chart-cycle-cap-heat { fill: rgba(255, 138, 42, 0.9); }
+.chart-cycle-cap-cool { fill: rgba(53, 160, 255, 0.9); }
 .chart-latest-indoor { fill: white; }
 .chart-latest-outdoor { fill: var(--outdoor); }
 

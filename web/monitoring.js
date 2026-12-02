@@ -185,12 +185,21 @@ function renderChart(data) {
     const cycleStart = Math.max(start, Number(cycle.started_at));
     const cycleEnd = Math.min(end, Number(cycle.ended_at || end));
     if (cycleEnd <= cycleStart) return;
+    const cycleX = x(cycleStart);
+    const cycleWidth = Math.max(1, x(cycleEnd) - cycleX);
     cycleLayer.appendChild(svgElement("rect", {
-      x: x(cycleStart),
+      x: cycleX,
       y: margin.top,
-      width: Math.max(1, x(cycleEnd) - x(cycleStart)),
+      width: cycleWidth,
       height: plotHeight,
       class: cycle.mode === "cool" ? "chart-cycle-cool" : "chart-cycle-heat",
+    }));
+    cycleLayer.appendChild(svgElement("rect", {
+      x: cycleX,
+      y: margin.top,
+      width: cycleWidth,
+      height: 4,
+      class: cycle.mode === "cool" ? "chart-cycle-cap-cool" : "chart-cycle-cap-heat",
     }));
   });
 

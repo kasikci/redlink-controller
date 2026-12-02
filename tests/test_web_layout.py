@@ -55,3 +55,11 @@ def test_controller_menu_links_to_monitoring_dashboard() -> None:
         ancestor.get("id") == "controller-menu"
         for ancestor in monitoring_links[0]
     )
+
+
+def test_monitoring_chart_distinguishes_heat_and_cool_runtime() -> None:
+    monitoring_html = Path("web/monitoring.html").read_text()
+
+    assert "Heat running" in monitoring_html
+    assert "Cool running" in monitoring_html
+    assert ">Running</span>" not in monitoring_html
