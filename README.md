@@ -215,6 +215,20 @@ separate furnace or compressor sensor would be required to measure burner or
 compressor operation directly. Weather failures do not interrupt thermostat
 control; the dashboard retains the last available reading and reports it as stale.
 
+### Start before login after a reboot
+
+The normal macOS LaunchAgent starts after its user logs in. For a dedicated Mac
+Studio that must start the controller at boot even while the login screen is
+showing, run this once from that user's account:
+
+```bash
+sudo ./mac_app/scripts/install_system_service.sh
+```
+
+The installer replaces the user LaunchAgent with a system LaunchDaemon that runs
+the controller as the same non-root user and keeps the existing configuration,
+database, runtime, and logs in that user's Library directory.
+
 
 ## Schedule scaffolding
 
