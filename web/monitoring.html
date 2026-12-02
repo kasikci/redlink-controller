@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>HVAC Monitoring</title>
-    <link rel="stylesheet" href="/monitoring.css?v=1" />
+    <link rel="stylesheet" href="/monitoring.css?v=2" />
   </head>
   <body>
     <div class="monitor-shell">
@@ -77,12 +77,18 @@
             <p class="eyebrow">Temperature and demand</p>
             <h2>System timeline</h2>
           </div>
-          <div class="chart-legend" aria-label="Chart legend">
-            <span><i class="legend-indoor"></i>Indoor</span>
-            <span><i class="legend-outdoor"></i>Outdoor</span>
-            <span><i class="legend-heat"></i>Heat target</span>
-            <span><i class="legend-cool"></i>Cool target</span>
-            <span><i class="legend-cycle"></i>Running</span>
+          <div class="chart-heading-actions">
+            <div class="chart-legend" aria-label="Chart legend">
+              <span><i class="legend-indoor"></i>Indoor</span>
+              <span><i class="legend-outdoor"></i>Outdoor</span>
+              <span><i class="legend-heat"></i>Heat target</span>
+              <span><i class="legend-cool"></i>Cool target</span>
+              <span><i class="legend-cycle"></i>Running</span>
+            </div>
+            <div class="chart-zoom-controls">
+              <span id="chart-window-label">Drag across the chart to zoom</span>
+              <button id="reset-chart-zoom" type="button" hidden>Reset zoom</button>
+            </div>
           </div>
         </div>
         <div class="chart-wrap">
@@ -91,7 +97,9 @@
             viewBox="0 0 960 390"
             role="img"
             aria-label="Indoor and outdoor temperature with HVAC runtime"
+            tabindex="0"
           ></svg>
+          <div id="chart-tooltip" class="chart-tooltip" role="status" hidden></div>
         </div>
       </section>
 
@@ -130,6 +138,7 @@
       </footer>
     </div>
 
-    <script src="/monitoring.js?v=1"></script>
+    <script src="/monitoring-chart.js?v=1"></script>
+    <script src="/monitoring.js?v=2"></script>
   </body>
 </html>

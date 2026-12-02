@@ -1,5 +1,5 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
-const state = { hours: 24, data: null };
+const state = { hours: 24, data: null, chartZoom: null };
 
 function formatTemperature(value) {
   return Number.isFinite(Number(value)) ? `${Math.round(Number(value))}°` : "--";
@@ -110,7 +110,26 @@ function renderSummary(summary) {
 function renderChart(data) {
   const chart = document.getElementById("timeline-chart");
   chart.replaceChildren();
+  hideChartTooltip();
   const samples = data.samples || [];
+  const fullEnd = Number(data.generated_at);
+  const fullStart = fullEnd - (Number(data.hours) * 3600);
+  let start = fullStart;
+  let end = fullEnd;
+
+  if (state.chartZoom) {
+    start = Math.max(fullStart, Number(state.chartZoom.start));
+    end = Math.min(fullEnd, Number(state.chartZoom.end));
+    if (end - start < 60) {
+      state.chartZoom = null;
+      start = fullStart;
+      end = fullEnd;
+    } else {
+      state.chartZoom = { start, end };
+    }
+  }
+  updateChartZoomControls(start, end);
+
   if (!samples.length) {
     const message = svgElement("text", {
       x: 480,
@@ -128,10 +147,12 @@ function renderChart(data) {
   const margin = { top: 18, right: 20, bottom: 38, left: 52 };
   const plotWidth = width - margin.left - margin.right;
   const plotHeight = height - margin.top - margin.bottom;
-  const end = Number(data.generated_at);
-  const start = end - (Number(data.hours) * 3600);
+  const visibleSamples = samples.filter((sample) => {
+    const timestamp = Number(sample.recorded_at);
+    return timestamp >= start && timestamp <= end;
+  });
   const values = [];
-  samples.forEach((sample) => {
+  (visibleSamples.length ? visibleSamples : samples).forEach((sample) => {
     [
       sample.indoor_temperature,
       sample.outdoor_temperature,
@@ -141,17 +162,30 @@ function renderChart(data) {
       if (Number.isFinite(Number(value))) values.push(Number(value));
     });
   });
-  const minimum = Math.floor(Math.min(...values) - 2);
-  const maximum = Math.ceil(Math.max(...values) + 2);
+  const minimum = values.length ? Math.floor(Math.min(...values) - 2) : 60;
+  const maximum = values.length ? Math.ceil(Math.max(...values) + 2) : 80;
   const yRange = Math.max(4, maximum - minimum);
   const x = (timestamp) => margin.left + ((timestamp - start) / (end - start)) * plotWidth;
   const y = (temperature) => margin.top + ((maximum - temperature) / yRange) * plotHeight;
+
+  const definitions = svgElement("defs");
+  const clipPath = svgElement("clipPath", { id: "timeline-plot-clip" });
+  clipPath.appendChild(svgElement("rect", {
+    x: margin.left,
+    y: margin.top,
+    width: plotWidth,
+    height: plotHeight,
+  }));
+  definitions.appendChild(clipPath);
+  chart.appendChild(definitions);
+  const cycleLayer = svgElement("g", { "clip-path": "url(#timeline-plot-clip)" });
+  chart.appendChild(cycleLayer);
 
   (data.cycles || []).forEach((cycle) => {
     const cycleStart = Math.max(start, Number(cycle.started_at));
     const cycleEnd = Math.min(end, Number(cycle.ended_at || end));
     if (cycleEnd <= cycleStart) return;
-    chart.appendChild(svgElement("rect", {
+    cycleLayer.appendChild(svgElement("rect", {
       x: x(cycleStart),
       y: margin.top,
       width: Math.max(1, x(cycleEnd) - x(cycleStart)),
@@ -190,16 +224,18 @@ function renderChart(data) {
       class: "chart-axis-label",
     });
     label.textContent = new Intl.DateTimeFormat(undefined, {
-      weekday: data.hours > 24 ? "short" : undefined,
+      weekday: end - start > 86_400 ? "short" : undefined,
       hour: "numeric",
-      minute: data.hours <= 24 ? "2-digit" : undefined,
+      minute: end - start <= 86_400 ? "2-digit" : undefined,
     }).format(new Date(timestamp * 1000));
     chart.appendChild(label);
   }
 
-  addSeries(chart, samples, "outdoor_temperature", "chart-line chart-outdoor", x, y);
+  const seriesLayer = svgElement("g", { "clip-path": "url(#timeline-plot-clip)" });
+  chart.appendChild(seriesLayer);
+  addSeries(seriesLayer, samples, "outdoor_temperature", "chart-line chart-outdoor", x, y);
   addSeries(
-    chart,
+    seriesLayer,
     samples,
     "heat_target",
     "chart-line chart-heat",
@@ -208,7 +244,7 @@ function renderChart(data) {
     (sample) => Boolean(sample.enable_heat)
   );
   addSeries(
-    chart,
+    seriesLayer,
     samples,
     "cool_target",
     "chart-line chart-cool",
@@ -216,9 +252,193 @@ function renderChart(data) {
     y,
     (sample) => Boolean(sample.enable_cool)
   );
-  addSeries(chart, samples, "indoor_temperature", "chart-line chart-indoor", x, y);
-  addLatestPoint(chart, samples, "indoor_temperature", "chart-latest-indoor", x, y);
-  addLatestPoint(chart, samples, "outdoor_temperature", "chart-latest-outdoor", x, y);
+  addSeries(seriesLayer, samples, "indoor_temperature", "chart-line chart-indoor", x, y);
+  addLatestPoint(seriesLayer, visibleSamples, "indoor_temperature", "chart-latest-indoor", x, y);
+  addLatestPoint(seriesLayer, visibleSamples, "outdoor_temperature", "chart-latest-outdoor", x, y);
+  addChartInteraction(chart, samples, { width, margin, plotWidth, plotHeight, start, end, x });
+}
+
+function updateChartZoomControls(start, end) {
+  const resetButton = document.getElementById("reset-chart-zoom");
+  const label = document.getElementById("chart-window-label");
+  resetButton.hidden = !state.chartZoom;
+  label.textContent = state.chartZoom
+    ? `${formatDateTime(start)} – ${formatDateTime(end)}`
+    : "Drag across the chart to zoom";
+}
+
+function resetChartZoom() {
+  if (!state.chartZoom) return;
+  state.chartZoom = null;
+  if (state.data) renderChart(state.data);
+}
+
+function hideChartTooltip() {
+  document.getElementById("chart-tooltip").hidden = true;
+}
+
+function addChartInteraction(chart, samples, dimensions) {
+  const { width, margin, plotWidth, plotHeight, start, end, x } = dimensions;
+  const crosshair = svgElement("line", {
+    y1: margin.top,
+    y2: margin.top + plotHeight,
+    class: "chart-crosshair",
+    visibility: "hidden",
+  });
+  const selection = svgElement("rect", {
+    y: margin.top,
+    height: plotHeight,
+    class: "chart-selection",
+    visibility: "hidden",
+  });
+  const overlay = svgElement("rect", {
+    x: margin.left,
+    y: margin.top,
+    width: plotWidth,
+    height: plotHeight,
+    class: "chart-interaction-layer",
+  });
+  chart.append(selection, crosshair, overlay);
+
+  let dragStart = null;
+  let tooltipPinned = false;
+  const chartX = (event) => {
+    const bounds = chart.getBoundingClientRect();
+    const pointerX = ((event.clientX - bounds.left) / bounds.width) * width;
+    return Math.max(margin.left, Math.min(margin.left + plotWidth, pointerX));
+  };
+  const timestampAt = (position) => start + ((position - margin.left) / plotWidth) * (end - start);
+  const showNearest = (event, position) => {
+    const sample = MonitoringChart.nearestSample(samples, timestampAt(position));
+    if (!sample) return;
+    showChartTooltip(event, sample);
+    const sampleX = Math.max(margin.left, Math.min(margin.left + plotWidth, x(Number(sample.recorded_at))));
+    crosshair.setAttribute("x1", sampleX);
+    crosshair.setAttribute("x2", sampleX);
+    crosshair.setAttribute("visibility", "visible");
+  };
+
+  overlay.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    dragStart = chartX(event);
+    tooltipPinned = false;
+    selection.setAttribute("x", dragStart);
+    selection.setAttribute("width", 0);
+    selection.setAttribute("visibility", "visible");
+    crosshair.setAttribute("visibility", "hidden");
+    hideChartTooltip();
+    overlay.setPointerCapture?.(event.pointerId);
+  });
+
+  overlay.addEventListener("pointermove", (event) => {
+    const position = chartX(event);
+    if (dragStart == null) {
+      showNearest(event, position);
+      return;
+    }
+    selection.setAttribute("x", Math.min(dragStart, position));
+    selection.setAttribute("width", Math.abs(position - dragStart));
+  });
+
+  overlay.addEventListener("pointerup", (event) => {
+    if (dragStart == null) return;
+    const dragEnd = chartX(event);
+    const dragDistance = Math.abs(dragEnd - dragStart);
+    const firstTimestamp = timestampAt(dragStart);
+    const secondTimestamp = timestampAt(dragEnd);
+    dragStart = null;
+    selection.setAttribute("visibility", "hidden");
+    overlay.releasePointerCapture?.(event.pointerId);
+
+    if (dragDistance >= 6) {
+      const range = MonitoringChart.normalizedZoomRange(firstTimestamp, secondTimestamp, 60);
+      if (range) {
+        state.chartZoom = range;
+        renderChart(state.data);
+        return;
+      }
+    }
+    tooltipPinned = event.pointerType !== "mouse";
+    showNearest(event, dragEnd);
+  });
+
+  overlay.addEventListener("pointercancel", () => {
+    dragStart = null;
+    selection.setAttribute("visibility", "hidden");
+    hideChartTooltip();
+  });
+
+  overlay.addEventListener("pointerleave", () => {
+    if (dragStart != null || tooltipPinned) return;
+    crosshair.setAttribute("visibility", "hidden");
+    hideChartTooltip();
+  });
+
+  overlay.addEventListener("dblclick", (event) => {
+    event.preventDefault();
+    resetChartZoom();
+  });
+}
+
+function showChartTooltip(event, sample) {
+  const tooltip = document.getElementById("chart-tooltip");
+  const useCool = sample.equipment_mode === "cool"
+    || (!Boolean(sample.enable_heat) && Boolean(sample.enable_cool));
+  const mode = useCool ? "cool" : "heat";
+  const equipment = sample.equipment_mode === "heat"
+    ? "Heating"
+    : sample.equipment_mode === "cool" ? "Cooling" : "Idle";
+  const controlMode = sample.control_mode
+    ? `${sample.control_mode.charAt(0).toUpperCase()}${sample.control_mode.slice(1)}`
+    : "--";
+  const thresholdStart = mode === "heat" ? sample.heat_on_below : sample.cool_on_above;
+  const thresholdStop = mode === "heat" ? sample.heat_off_at : sample.cool_off_at;
+
+  const heading = document.createElement("strong");
+  heading.textContent = formatDateTime(sample.recorded_at);
+  tooltip.replaceChildren(heading);
+  addTooltipRow(tooltip, "Indoor", formatTemperature(sample.indoor_temperature));
+  addTooltipRow(tooltip, "Outdoor", formatTemperature(sample.outdoor_temperature));
+  addTooltipRow(tooltip, "Equipment", equipment);
+  addTooltipRow(tooltip, "Control", controlMode);
+  addTooltipRow(
+    tooltip,
+    `${mode === "heat" ? "Heat" : "Cool"} setting`,
+    `${formatTemperature(sample[`${mode}_target`])} · ±${formatNumber(sample[`${mode}_band`])}°`
+  );
+  addTooltipRow(
+    tooltip,
+    "Thresholds",
+    `${mode === "heat" ? "On below" : "On above"} ${formatTemperature(thresholdStart)} · off ${formatTemperature(thresholdStop)}`
+  );
+  tooltip.hidden = false;
+
+  const wrapper = tooltip.parentElement;
+  const bounds = wrapper.getBoundingClientRect();
+  const anchorX = event.clientX - bounds.left;
+  const anchorY = event.clientY - bounds.top;
+  let left = anchorX + 14;
+  if (left + tooltip.offsetWidth > bounds.width - 8) {
+    left = anchorX - tooltip.offsetWidth - 14;
+  }
+  left = Math.max(8, Math.min(left, bounds.width - tooltip.offsetWidth - 8));
+  const top = Math.max(8, Math.min(
+    anchorY - (tooltip.offsetHeight / 2),
+    bounds.height - tooltip.offsetHeight - 8
+  ));
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${top}px`;
+}
+
+function addTooltipRow(tooltip, label, value) {
+  const row = document.createElement("div");
+  row.className = "chart-tooltip-row";
+  const labelElement = document.createElement("span");
+  labelElement.textContent = label;
+  const valueElement = document.createElement("span");
+  valueElement.textContent = value;
+  row.append(labelElement, valueElement);
+  tooltip.appendChild(row);
 }
 
 function addSeries(chart, samples, key, className, x, y, include = () => true) {
@@ -301,11 +521,17 @@ function svgElement(name, attributes = {}) {
 document.querySelectorAll("[data-hours]").forEach((button) => {
   button.addEventListener("click", () => {
     state.hours = Number(button.dataset.hours);
+    state.chartZoom = null;
     document.querySelectorAll("[data-hours]").forEach((candidate) => {
       candidate.classList.toggle("active", candidate === button);
     });
     loadMonitoring();
   });
+});
+
+document.getElementById("reset-chart-zoom").addEventListener("click", resetChartZoom);
+document.getElementById("timeline-chart").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") resetChartZoom();
 });
 
 loadMonitoring();

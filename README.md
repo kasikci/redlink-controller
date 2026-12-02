@@ -210,6 +210,9 @@ The dashboard provides 24-hour, 7-day, and 30-day views of:
 - heat/cool targets and the hysteresis settings active at each trigger;
 - per-cycle start time, duration, indoor temperature, and outdoor temperature.
 
+Hover over or tap the timeline to inspect a recorded sample. Drag horizontally
+to zoom into a time window; use **Reset zoom** or double-click the chart to return.
+
 Cycle runtime represents the controller's commanded heat/cool demand window. A
 separate furnace or compressor sensor would be required to measure burner or
 compressor operation directly. Weather failures do not interrupt thermostat
