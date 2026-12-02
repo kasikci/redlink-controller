@@ -33,19 +33,39 @@ def decide_action(
     permanent_hold_required = _permanent_hold_required(status_heat, status_cool)
 
     if config.enable_heat and temperature <= config.heat_on_below:
-        if heat_setpoint != config.heat_off_at or permanent_hold_required:
+        if (
+            heat_setpoint != config.heat_off_at
+            or permanent_hold_required
+            or state.mode != "heat"
+            or state.last_action != "heat"
+        ):
             return HysteresisAction(kind="heat", setpoint=config.heat_off_at)
 
     if config.enable_cool and temperature >= config.cool_on_above:
-        if cool_setpoint != config.cool_off_at or permanent_hold_required:
+        if (
+            cool_setpoint != config.cool_off_at
+            or permanent_hold_required
+            or state.mode != "cool"
+            or state.last_action != "cool"
+        ):
             return HysteresisAction(kind="cool", setpoint=config.cool_off_at)
 
     if config.enable_heat and temperature >= config.heat_off_at:
-        if heat_setpoint != config.heat_on_below or permanent_hold_required:
+        if (
+            heat_setpoint != config.heat_on_below
+            or permanent_hold_required
+            or state.mode == "heat"
+            or state.last_action == "heat"
+        ):
             return HysteresisAction(kind="heat-idle", setpoint=config.heat_on_below)
 
     if config.enable_cool and temperature <= config.cool_off_at:
-        if cool_setpoint != config.cool_on_above or permanent_hold_required:
+        if (
+            cool_setpoint != config.cool_on_above
+            or permanent_hold_required
+            or state.mode == "cool"
+            or state.last_action == "cool"
+        ):
             return HysteresisAction(kind="cool-idle", setpoint=config.cool_on_above)
 
     mode = _resolve_mode(state, config, heat_setpoint, cool_setpoint)
@@ -138,6 +158,9 @@ def _decide_hold_override_action(
         cool_setpoint != config.cool_off_at or permanent_hold_required
     ):
         return HysteresisAction(kind="cool", setpoint=config.cool_off_at)
+
+    if state.mode in ("heat", "cool"):
+        return None
 
     if temperature is None:
         return None
