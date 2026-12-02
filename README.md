@@ -175,6 +175,46 @@ Client options:
 If clients cannot connect, verify the server machine firewall allows inbound
 connections to port 8000.
 
+## HVAC monitoring
+
+The server can continuously record thermostat demand cycles, indoor temperature,
+hysteresis settings, and outdoor temperature. Monitoring uses SQLite from the
+Python standard library and the nearest available National Weather Service
+observation station for the configured location.
+
+Enable it in the server's local `config.json`:
+
+```json
+{
+  "monitoring_enabled": true,
+  "monitoring_db_path": "",
+  "monitoring_retention_days": 365,
+  "outdoor_location": "98115",
+  "outdoor_latitude": 47.6967,
+  "outdoor_longitude": -122.3016,
+  "weather_poll_seconds": 300
+}
+```
+
+An empty `monitoring_db_path` stores `monitoring.sqlite3` next to `config.json`.
+The dashboard is available from **Controller Menu > Monitoring** or directly at:
+
+```
+http://<server-address>:8000/monitoring.html
+```
+
+The dashboard provides 24-hour, 7-day, and 30-day views of:
+
+- heat and cool runtime, trigger counts, average cycle length, and duty cycle;
+- indoor and outdoor temperature with HVAC demand windows;
+- heat/cool targets and the hysteresis settings active at each trigger;
+- per-cycle start time, duration, indoor temperature, and outdoor temperature.
+
+Cycle runtime represents the controller's commanded heat/cool demand window. A
+separate furnace or compressor sensor would be required to measure burner or
+compressor operation directly. Weather failures do not interrupt thermostat
+control; the dashboard retains the last available reading and reports it as stale.
+
 
 ## Schedule scaffolding
 

@@ -552,7 +552,8 @@ h1 {
   overflow: hidden;
 }
 
-.menu-list button {
+.menu-list button,
+.menu-list a {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -567,11 +568,17 @@ h1 {
   cursor: pointer;
 }
 
-.menu-list button:last-child {
+.menu-list a {
+  text-decoration: none;
+}
+
+.menu-list button:last-child,
+.menu-list a:last-child {
   border-bottom: 0;
 }
 
-.menu-list button span:last-child {
+.menu-list button span:last-child,
+.menu-list a span:last-child {
   color: var(--muted);
   font-size: 24px;
 }

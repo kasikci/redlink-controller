@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 *.log
+*.sqlite3
 *.app
 *.dmg
 *.pkg

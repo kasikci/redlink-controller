@@ -28,6 +28,13 @@ class AppConfig:
     timeout_seconds: int = 20
     bind_host: str = "0.0.0.0"
     bind_port: int = 8000
+    monitoring_enabled: bool = False
+    monitoring_db_path: str = ""
+    monitoring_retention_days: int = 365
+    outdoor_location: str = "98115"
+    outdoor_latitude: float = 47.6967
+    outdoor_longitude: float = -122.3016
+    weather_poll_seconds: int = 300
 
     def is_configured(self) -> bool:
         return bool(self.username and self.password and self.device_id)
@@ -92,6 +99,15 @@ def config_from_dict(data: Dict[str, Any]) -> AppConfig:
         timeout_seconds=_coerce_int(data.get("timeout_seconds"), default=20),
         bind_host=_coerce_str(data.get("bind_host"), default="0.0.0.0"),
         bind_port=_coerce_int(data.get("bind_port"), default=8000),
+        monitoring_enabled=_coerce_bool(data.get("monitoring_enabled"), default=False),
+        monitoring_db_path=_coerce_str(data.get("monitoring_db_path")),
+        monitoring_retention_days=_coerce_int(
+            data.get("monitoring_retention_days"), default=365
+        ),
+        outdoor_location=_coerce_str(data.get("outdoor_location"), default="98115"),
+        outdoor_latitude=_coerce_float(data.get("outdoor_latitude"), default=47.6967),
+        outdoor_longitude=_coerce_float(data.get("outdoor_longitude"), default=-122.3016),
+        weather_poll_seconds=_coerce_int(data.get("weather_poll_seconds"), default=300),
     )
 
 
@@ -113,6 +129,14 @@ def validate_config(config: AppConfig) -> list[str]:
         errors.append("login_refresh_seconds must be positive")
     if config.bind_port <= 0:
         errors.append("bind_port must be positive")
+    if config.monitoring_retention_days <= 0:
+        errors.append("monitoring_retention_days must be positive")
+    if config.weather_poll_seconds < 60:
+        errors.append("weather_poll_seconds must be at least 60")
+    if not -90 <= config.outdoor_latitude <= 90:
+        errors.append("outdoor_latitude must be between -90 and 90")
+    if not -180 <= config.outdoor_longitude <= 180:
+        errors.append("outdoor_longitude must be between -180 and 180")
     return errors
 
 

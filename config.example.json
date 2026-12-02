@@ -13,9 +13,16 @@
   "hysteresis_band": 1,
   "hold_minutes": 60,
   "login_refresh_seconds": 600,
+  "monitoring_db_path": "",
+  "monitoring_enabled": false,
+  "monitoring_retention_days": 365,
+  "outdoor_latitude": 47.6967,
+  "outdoor_location": "98115",
+  "outdoor_longitude": -122.3016,
   "password": "your_password",
   "poll_interval_seconds": 60,
   "time_offset_minutes": null,
   "timeout_seconds": 20,
-  "username": "you@example.com"
+  "username": "you@example.com",
+  "weather_poll_seconds": 300
 }

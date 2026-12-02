@@ -39,6 +39,12 @@ def create_app(config_path: str) -> FastAPI:
         snapshot = service.get_snapshot()
         return snapshot.get("config") or {}
 
+    @app.get("/api/monitoring")
+    def monitoring(hours: int = 24) -> Dict[str, Any]:
+        if not 1 <= hours <= 24 * 365:
+            raise HTTPException(status_code=400, detail="hours must be between 1 and 8760")
+        return service.get_monitoring_dashboard(hours)
+
     @app.post("/api/config")
     async def set_config(request: Request) -> Dict[str, Any]:
         payload = await request.json()

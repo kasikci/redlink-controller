@@ -109,3 +109,31 @@ def test_manual_heat_command_switches_mode_and_keeps_timed_hold(tmp_path) -> Non
         75, hold_minutes=90
     )
     service._client.set_heat_permanent_hold.assert_not_called()
+
+
+def test_monitoring_records_controller_mode_and_action() -> None:
+    service = HysteresisService("unused.json")
+    service._monitoring = Mock()
+    service._state.mode = "heat"
+    config = AppConfig(control_mode="hysteresis")
+    status = ThermostatStatus(
+        temperature=69,
+        humidity=40,
+        cool_setpoint=76,
+        heat_setpoint=71,
+        hold_until=None,
+        status_cool=2,
+        status_heat=2,
+        fan_mode=0,
+        raw={},
+    )
+    action = HysteresisAction(kind="heat", setpoint=71)
+
+    service._record_monitoring(status, config, action)
+
+    service._monitoring.record.assert_called_once_with(
+        status,
+        config,
+        controller_mode="heat",
+        action_kind="heat",
+    )

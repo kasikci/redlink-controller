@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HVAC Monitoring</title>
+    <link rel="stylesheet" href="/monitoring.css?v=1" />
+  </head>
+  <body>
+    <div class="monitor-shell">
+      <header class="monitor-header">
+        <div>
+          <a class="back-link" href="/">← Controller</a>
+          <p class="eyebrow">Climate performance</p>
+          <h1>HVAC Monitoring</h1>
+          <p class="subtitle">Runtime, triggers, hysteresis, and outdoor conditions</p>
+        </div>
+        <div class="header-controls">
+          <div id="range-selector" class="range-selector" role="group" aria-label="Time range">
+            <button type="button" data-hours="24" class="active">24 hours</button>
+            <button type="button" data-hours="168">7 days</button>
+            <button type="button" data-hours="720">30 days</button>
+          </div>
+          <span id="updated-label" class="updated-label">Loading…</span>
+        </div>
+      </header>
+
+      <div id="monitor-alert" class="monitor-alert" hidden></div>
+
+      <section class="live-strip" aria-label="Current conditions">
+        <div>
+          <span>Indoor</span>
+          <strong id="live-indoor">--</strong>
+        </div>
+        <div>
+          <span id="outdoor-label">Outdoor · 98115</span>
+          <strong id="live-outdoor">--</strong>
+          <small id="weather-source">Waiting for weather</small>
+        </div>
+        <div>
+          <span>Equipment</span>
+          <strong id="live-equipment">--</strong>
+        </div>
+        <div>
+          <span>Active setting</span>
+          <strong id="live-setting">--</strong>
+          <small id="live-thresholds"></small>
+        </div>
+      </section>
+
+      <section class="summary-grid" aria-label="Monitoring summary">
+        <article class="summary-card">
+          <span>Total runtime</span>
+          <strong id="runtime-value">--</strong>
+          <small id="runtime-breakdown">Heat -- · Cool --</small>
+        </article>
+        <article class="summary-card">
+          <span>Cycles triggered</span>
+          <strong id="cycles-value">--</strong>
+          <small id="cycles-breakdown">Heat -- · Cool --</small>
+        </article>
+        <article class="summary-card">
+          <span>Average cycle</span>
+          <strong id="average-value">--</strong>
+          <small id="trigger-weather">Outdoor at trigger --</small>
+        </article>
+        <article class="summary-card">
+          <span>Duty cycle</span>
+          <strong id="duty-value">--</strong>
+          <small>Runtime ÷ selected period</small>
+        </article>
+      </section>
+
+      <section class="panel timeline-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">Temperature and demand</p>
+            <h2>System timeline</h2>
+          </div>
+          <div class="chart-legend" aria-label="Chart legend">
+            <span><i class="legend-indoor"></i>Indoor</span>
+            <span><i class="legend-outdoor"></i>Outdoor</span>
+            <span><i class="legend-heat"></i>Heat target</span>
+            <span><i class="legend-cool"></i>Cool target</span>
+            <span><i class="legend-cycle"></i>Running</span>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <svg
+            id="timeline-chart"
+            viewBox="0 0 960 390"
+            role="img"
+            aria-label="Indoor and outdoor temperature with HVAC runtime"
+          ></svg>
+        </div>
+      </section>
+
+      <section class="panel cycles-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">Trigger history</p>
+            <h2>Recent cycles</h2>
+          </div>
+          <span id="cycle-count-label" class="updated-label"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Triggered</th>
+                <th>System</th>
+                <th>Duration</th>
+                <th>Indoor</th>
+                <th>Outdoor</th>
+                <th>Target</th>
+                <th>Band</th>
+                <th>Trigger → stop</th>
+              </tr>
+            </thead>
+            <tbody id="cycles-body"></tbody>
+          </table>
+        </div>
+        <p id="cycles-empty" class="empty-message" hidden>No HVAC cycles in this period yet.</p>
+      </section>
+
+      <footer>
+        Outdoor readings come from the nearest available
+        <a href="https://www.weather.gov/documentation/services-web-api" target="_blank" rel="noreferrer">National Weather Service station</a>.
+        Monitoring data remains on the Mac Studio.
+      </footer>
+    </div>
+
+    <script src="/monitoring.js?v=1"></script>
+  </body>
+</html>

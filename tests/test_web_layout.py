@@ -7,11 +7,14 @@ class _ButtonCollector(HTMLParser):
         super().__init__()
         self.ancestors: list[dict[str, str | None]] = []
         self.buttons: list[tuple[dict[str, str | None], list[dict[str, str | None]]]] = []
+        self.links: list[tuple[dict[str, str | None], list[dict[str, str | None]]]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
         if tag == "button":
             self.buttons.append((attributes, self.ancestors.copy()))
+        if tag == "a":
+            self.links.append((attributes, self.ancestors.copy()))
         if tag not in {"input", "link", "meta"}:
             self.ancestors.append(attributes)
 
@@ -35,3 +38,20 @@ def test_settings_button_opens_settings_from_thermostat_card() -> None:
     assert attributes.get("id") == "settings-button"
     assert any("thermostat-card" in (ancestor.get("class") or "").split() for ancestor in ancestors)
     assert not any(ancestor.get("id") == "controller-menu" for ancestor in ancestors)
+
+
+def test_controller_menu_links_to_monitoring_dashboard() -> None:
+    parser = _ButtonCollector()
+    parser.feed(Path("web/index.html").read_text())
+
+    monitoring_links = [
+        ancestors
+        for attributes, ancestors in parser.links
+        if attributes.get("href") == "/monitoring.html"
+    ]
+
+    assert len(monitoring_links) == 1
+    assert any(
+        ancestor.get("id") == "controller-menu"
+        for ancestor in monitoring_links[0]
+    )

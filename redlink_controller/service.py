@@ -10,6 +10,7 @@ from .config import AppConfig, ensure_config, load_config, update_config, valida
 from .exceptions import LoginError, RequestError
 from .hysteresis import ControllerState, HysteresisAction, apply_action, decide_action
 from .models import ThermostatStatus
+from .monitoring import MonitoringRecorder, resolve_database_path
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,8 @@ class HysteresisService:
         self._stop_event = threading.Event()
         self._wake_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._monitoring: Optional[MonitoringRecorder] = None
+        self._monitoring_error: Optional[str] = None
 
     def start(self) -> None:
         ensure_config(self._config_path)
@@ -51,6 +54,7 @@ class HysteresisService:
                     self._config.hold_minutes,
                     self._config.poll_interval_seconds,
                 )
+                self._start_monitoring(self._config)
         except Exception as exc:
             self._set_error(str(exc))
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -61,6 +65,8 @@ class HysteresisService:
         self._wake_event.set()
         if self._thread:
             self._thread.join(timeout=5)
+        if self._monitoring:
+            self._monitoring.stop()
 
     def get_snapshot(self) -> Dict[str, Any]:
         with self._lock:
@@ -96,6 +102,18 @@ class HysteresisService:
     def get_config(self) -> Optional[AppConfig]:
         with self._lock:
             return self._config
+
+    def get_monitoring_dashboard(self, hours: int) -> Dict[str, Any]:
+        if not self._monitoring:
+            return {
+                "enabled": False,
+                "error": self._monitoring_error,
+                "hours": hours,
+                "summary": {},
+                "samples": [],
+                "cycles": [],
+            }
+        return self._monitoring.dashboard(hours)
 
     def update_configuration(self, updates: Dict[str, Any]) -> AppConfig:
         updated = update_config(self._config_path, updates)
@@ -188,6 +206,7 @@ class HysteresisService:
                         logger.info("Schedule mode: hold active, cancelling")
                         self._apply_action(config, HysteresisAction(kind="cancel"))
                     self._update_status(status)
+                    self._record_monitoring(status, config, None)
                     self._set_error(None)
                     self._sleep(config.poll_interval_seconds)
                     continue
@@ -208,6 +227,7 @@ class HysteresisService:
                     )
                     self._apply_action(config, action)
                 self._update_status(status)
+                self._record_monitoring(status, config, action)
                 self._set_error(None)
             except Exception as exc:  # pragma: no cover - safety net
                 logger.exception("Service loop error")
@@ -312,6 +332,51 @@ class HysteresisService:
     def _set_error(self, message: Optional[str]) -> None:
         with self._lock:
             self._last_error = message
+
+    def _start_monitoring(self, config: AppConfig) -> None:
+        if not config.monitoring_enabled:
+            return
+        try:
+            database_path = resolve_database_path(
+                self._config_path, config.monitoring_db_path
+            )
+            self._monitoring = MonitoringRecorder(
+                database_path=database_path,
+                latitude=config.outdoor_latitude,
+                longitude=config.outdoor_longitude,
+                location_label=config.outdoor_location,
+                weather_poll_seconds=config.weather_poll_seconds,
+                retention_days=config.monitoring_retention_days,
+            )
+            self._monitoring.start()
+            self._monitoring_error = None
+            logger.info(
+                "Monitoring enabled: database=%s outdoor_location=%s",
+                database_path,
+                config.outdoor_location,
+            )
+        except Exception as exc:  # pragma: no cover - filesystem safety net
+            self._monitoring = None
+            self._monitoring_error = str(exc)
+            logger.exception("Failed to start monitoring")
+
+    def _record_monitoring(
+        self,
+        status: ThermostatStatus,
+        config: AppConfig,
+        action: Optional[HysteresisAction],
+    ) -> None:
+        if not self._monitoring:
+            return
+        try:
+            self._monitoring.record(
+                status,
+                config,
+                controller_mode=self._state.mode,
+                action_kind=action.kind if action else None,
+            )
+        except Exception:  # pragma: no cover - storage safety net
+            logger.exception("Failed to record monitoring sample")
 
 
 def _sanitize_payload(payload: Dict[str, Any]) -> Dict[str, Any]:

@@ -87,3 +87,25 @@ def test_hysteresis_band_must_be_between_zero_and_three() -> None:
     config = AppConfig(hysteresis_band=4)
 
     assert "hysteresis_band must be between 0 and 3" in validate_config(config)
+
+
+def test_monitoring_config_is_loaded_and_validated(tmp_path) -> None:
+    path = tmp_path / "config.json"
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(
+            {
+                "monitoring_enabled": True,
+                "outdoor_location": "98115",
+                "weather_poll_seconds": 30,
+                "monitoring_retention_days": 0,
+            },
+            handle,
+        )
+
+    config = load_config(str(path))
+    errors = validate_config(config)
+
+    assert config.monitoring_enabled is True
+    assert config.outdoor_location == "98115"
+    assert "weather_poll_seconds must be at least 60" in errors
+    assert "monitoring_retention_days must be positive" in errors
