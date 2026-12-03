@@ -9,6 +9,26 @@ enum LoadState: Equatable {
     case failed(String)
 }
 
+enum AppPage: String, CaseIterable, Identifiable {
+    case controller
+    case monitoring
+
+    var id: String { rawValue }
+
+    var title: String {
+        rawValue.capitalized
+    }
+
+    func url(relativeTo serverURL: URL) -> URL {
+        switch self {
+        case .controller:
+            return serverURL
+        case .monitoring:
+            return serverURL.appendingPathComponent("monitoring.html")
+        }
+    }
+}
+
 final class ServerManager: ObservableObject {
     enum Status: Equatable {
         case idle
@@ -355,12 +375,16 @@ struct ContentView: View {
     @ObservedObject var serverManager: ServerManager
     @State private var loadState: LoadState = .loading
     @State private var reloadToken = UUID()
+    @State private var selectedPage = AppPage.controller
 
     private let serverConfig = ServerConfig.load()
 
     var body: some View {
         ZStack {
-            WebView(url: serverConfig.controllerURL, loadState: $loadState)
+            WebView(
+                url: selectedPage.url(relativeTo: serverConfig.controllerURL),
+                loadState: $loadState
+            )
                 .id(reloadToken)
 
             switch serverManager.status {
@@ -383,6 +407,18 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 1100, minHeight: 720)
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Picker("Page", selection: $selectedPage) {
+                    ForEach(AppPage.allCases) { page in
+                        Text(page.title).tag(page)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 220)
+            }
+        }
         .onAppear {
             serverManager.ensureServer(config: serverConfig)
         }

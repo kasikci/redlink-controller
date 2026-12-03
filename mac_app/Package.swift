@@ -13,6 +13,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "CheesesHVACControlDeck"
+        ),
+        .testTarget(
+            name: "CheesesHVACControlDeckTests",
+            dependencies: ["CheesesHVACControlDeck"]
         )
     ]
 )

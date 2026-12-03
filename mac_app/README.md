@@ -1,7 +1,8 @@
 # Cheeses HVAC Control Deck (macOS app)
 
 This is a macOS wrapper for the local web UI. It starts the Python server on launch
-and loads the controller UI inside a native window.
+and loads the controller UI inside a native window. Use the segmented control in
+the toolbar to switch directly between the controller and monitoring dashboard.
 
 ## Run (Swift Package)
 

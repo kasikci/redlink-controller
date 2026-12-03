@@ -39,6 +39,10 @@ final class AppSettings: ObservableObject {
         controllerURL.appendingPathComponent("api/health")
     }
 
+    var monitoringURL: URL {
+        controllerURL.appendingPathComponent("monitoring.html")
+    }
+
     static func defaultURLString(
         environment: [String: String],
         infoPlistValue: String?

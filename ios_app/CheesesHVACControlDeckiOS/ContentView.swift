@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import SwiftUI
 import UIKit
+import WebKit
 
 struct ThermostatDialScale: Equatable {
     let minimum: Double
@@ -261,6 +262,8 @@ struct ContentView: View {
                 HysteresisView(settings: settings, controller: controller)
             case .server:
                 SettingsView(settings: settings)
+            case .monitoring:
+                MonitoringView(url: settings.monitoringURL)
             }
         }
         .refreshable {
@@ -314,7 +317,10 @@ struct ContentView: View {
                     .accessibilityLabel("Applying hysteresis target")
             }
 
-            settingsButton
+            VStack(spacing: 10) {
+                monitoringButton
+                settingsButton
+            }
         }
         .padding(22)
         .frame(maxWidth: .infinity, minHeight: minHeight)
@@ -341,6 +347,27 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("home-settings-button")
+    }
+
+    private var monitoringButton: some View {
+        Button {
+            activeSheet = .monitoring
+        } label: {
+            HStack(spacing: 12) {
+                Label("Monitoring", systemImage: "chart.xyaxis.line")
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.body.weight(.semibold))
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Color(uiColor: .tertiarySystemFill))
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home-monitoring-button")
     }
 
     private var modeSelector: some View {
@@ -376,6 +403,12 @@ struct ContentView: View {
                 activeSheet = .manual
             } label: {
                 Label("Manual Control", systemImage: "hand.tap")
+            }
+
+            Button {
+                activeSheet = .monitoring
+            } label: {
+                Label("Monitoring", systemImage: "chart.xyaxis.line")
             }
 
             Divider()
@@ -455,6 +488,140 @@ struct ContentView: View {
         case .connected: return .green
         case .failed: return .orange
         default: return .secondary
+        }
+    }
+}
+
+private enum MonitoringLoadState: Equatable {
+    case loading
+    case loaded
+    case failed(String)
+}
+
+private struct MonitoringView: View {
+    let url: URL
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var loadState: MonitoringLoadState = .loading
+    @State private var reloadToken = UUID()
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                MonitoringWebView(url: url, loadState: $loadState)
+                    .id(reloadToken)
+                    .ignoresSafeArea(edges: .bottom)
+
+                switch loadState {
+                case .loading:
+                    ProgressView("Loading monitoring…")
+                        .padding(18)
+                        .background(.ultraThinMaterial)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                case .loaded:
+                    EmptyView()
+                case let .failed(message):
+                    VStack(spacing: 12) {
+                        Label("Unable to load monitoring", systemImage: "exclamationmark.triangle.fill")
+                            .font(.headline)
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button("Retry") {
+                            loadState = .loading
+                            reloadToken = UUID()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(22)
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding()
+                }
+            }
+            .navigationTitle("Monitoring")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct MonitoringWebView: UIViewRepresentable {
+    let url: URL
+    @Binding var loadState: MonitoringLoadState
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(loadState: $loadState)
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        let hideWebNavigation = WKUserScript(
+            source: "document.addEventListener('DOMContentLoaded',function(){const link=document.querySelector('.back-link');if(link){link.style.display='none';}});",
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true
+        )
+        configuration.userContentController.addUserScript(hideWebNavigation)
+
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = context.coordinator
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.scrollView.backgroundColor = .clear
+        context.coordinator.currentURL = url
+        webView.load(URLRequest(url: url))
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        guard context.coordinator.currentURL != url else { return }
+        context.coordinator.currentURL = url
+        webView.load(URLRequest(url: url))
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        @Binding private var loadState: MonitoringLoadState
+        var currentURL: URL?
+
+        init(loadState: Binding<MonitoringLoadState>) {
+            _loadState = loadState
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            loadState = .loading
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            loadState = .loaded
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            didFail navigation: WKNavigation!,
+            withError error: Error
+        ) {
+            handle(error)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            didFailProvisionalNavigation navigation: WKNavigation!,
+            withError error: Error
+        ) {
+            handle(error)
+        }
+
+        private func handle(_ error: Error) {
+            let nsError = error as NSError
+            guard !(nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled) else {
+                return
+            }
+            loadState = .failed(error.localizedDescription)
         }
     }
 }
@@ -900,6 +1067,7 @@ enum ControlSheet: String, Identifiable {
     case manual
     case hysteresis
     case server
+    case monitoring
 
     static let settings = ControlSheet.hysteresis
 

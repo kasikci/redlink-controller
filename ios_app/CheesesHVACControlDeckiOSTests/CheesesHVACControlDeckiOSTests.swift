@@ -6,6 +6,22 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(ControlSheet.settings, .hysteresis)
     }
 
+    func testMonitoringUsesConfiguredServerURL() {
+        let defaults = makeUserDefaults()
+        let settings = AppSettings(
+            userDefaults: defaults,
+            environment: [:],
+            infoPlistValue: "http://localhost:8000"
+        )
+
+        XCTAssertTrue(settings.updateURL("http://controller.example:8000"))
+        XCTAssertEqual(
+            settings.monitoringURL.absoluteString,
+            "http://controller.example:8000/monitoring.html"
+        )
+        XCTAssertEqual(ControlSheet.monitoring.rawValue, "monitoring")
+    }
+
     func testSnapshotDecodesDashboardValues() throws {
         let data = Data(
             """
