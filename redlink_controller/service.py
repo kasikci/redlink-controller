@@ -87,6 +87,8 @@ class HysteresisService:
                 "status_cool": status.status_cool,
                 "status_heat": status.status_heat,
                 "fan_mode": status.fan_mode,
+                "equipment_output_status": status.equipment_output_status,
+                "fan_is_running": status.fan_is_running,
             }
 
         controller_summary = asdict(state)

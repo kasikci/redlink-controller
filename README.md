@@ -213,9 +213,9 @@ The dashboard provides 24-hour, 7-day, and 30-day views of:
 Hover over or tap the timeline to inspect a recorded sample. Drag horizontally
 to zoom into a time window; use **Reset zoom** or double-click the chart to return.
 
-Cycle runtime represents the controller's commanded heat/cool demand window. A
-separate furnace or compressor sensor would be required to measure burner or
-compressor operation directly. Weather failures do not interrupt thermostat
+Cycle runtime uses Honeywell's reported equipment output when the thermostat
+provides it. Thermostats that omit that field fall back to the controller's
+commanded heat/cool demand window. Weather failures do not interrupt thermostat
 control; the dashboard retains the last available reading and reports it as stale.
 
 ### Start before login after a reboot

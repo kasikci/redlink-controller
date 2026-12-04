@@ -12,8 +12,9 @@ def test_status_parsing_from_check_data_session() -> None:
                 "TemporaryHoldUntilTime": "11:00 PM",
                 "StatusCool": 1,
                 "StatusHeat": 0,
+                "EquipmentOutputStatus": 1,
             },
-            "fanData": {"fanMode": 1},
+            "fanData": {"fanMode": 1, "fanIsRunning": True},
         }
     }
     status = ThermostatStatus.from_check_data_session(data)
@@ -25,3 +26,5 @@ def test_status_parsing_from_check_data_session() -> None:
     assert status.status_cool == 1
     assert status.status_heat == 0
     assert status.fan_mode == 1
+    assert status.equipment_output_status == 1
+    assert status.fan_is_running is True

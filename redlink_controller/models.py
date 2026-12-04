@@ -26,6 +26,8 @@ class ThermostatStatus:
     status_heat: Optional[int]
     fan_mode: Optional[int]
     raw: Dict[str, Any]
+    equipment_output_status: Optional[int] = None
+    fan_is_running: Optional[bool] = None
 
     @classmethod
     def from_check_data_session(cls, data: Dict[str, Any]) -> "ThermostatStatus":
@@ -42,4 +44,6 @@ class ThermostatStatus:
             status_heat=ui_data.get("StatusHeat"),
             fan_mode=fan_data.get("fanMode"),
             raw=data,
+            equipment_output_status=ui_data.get("EquipmentOutputStatus"),
+            fan_is_running=fan_data.get("fanIsRunning"),
         )

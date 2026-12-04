@@ -514,6 +514,13 @@ def _resolve_equipment_mode(
     controller_mode: Optional[str],
     action_kind: Optional[str],
 ) -> Optional[str]:
+    if status.equipment_output_status == 0:
+        return None
+    if status.equipment_output_status == 1:
+        return "heat"
+    if status.equipment_output_status == 2:
+        return "cool"
+
     if config.control_mode != "hysteresis":
         return None
     if action_kind in ("heat-idle", "cool-idle", "cancel"):

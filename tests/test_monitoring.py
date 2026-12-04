@@ -82,6 +82,44 @@ def test_store_records_heat_cycle_with_trigger_settings(tmp_path) -> None:
     assert cycle["end_outdoor_temperature"] == 43
 
 
+def test_store_prefers_actual_equipment_output_over_controller_demand(tmp_path) -> None:
+    store = MonitoringStore(tmp_path / "monitoring.sqlite3")
+    config = AppConfig(
+        control_mode="hysteresis",
+        enable_heat=True,
+        enable_cool=False,
+        heat_on_below=67,
+        heat_off_at=71,
+    )
+    heating = make_status(69)
+    heating.equipment_output_status = 1
+    idle = make_status(70)
+    idle.equipment_output_status = 0
+
+    store.record(
+        heating,
+        config,
+        controller_mode=None,
+        action_kind="heat-idle",
+        weather=None,
+        recorded_at=1_000,
+    )
+    store.record(
+        idle,
+        config,
+        controller_mode="heat",
+        action_kind="heat",
+        weather=None,
+        recorded_at=1_120,
+    )
+
+    dashboard = store.dashboard(hours=1, now=1_120)
+
+    assert dashboard["summary"]["heat_cycle_count"] == 1
+    assert dashboard["summary"]["heat_runtime_seconds"] == 120
+    assert dashboard["cycles"][0]["ended_at"] == 1_120
+
+
 def test_store_splits_open_cycle_across_monitoring_gap(tmp_path) -> None:
     path = tmp_path / "monitoring.sqlite3"
     config = AppConfig(
